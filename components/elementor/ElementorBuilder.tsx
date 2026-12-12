@@ -9,6 +9,8 @@ import {
   generateBlockId 
 } from './elementorTemplates';
 import { ElementorRenderer } from './ElementorRenderer';
+import { MenuDisplayPicker } from '../MenuDisplayPicker';
+import { supabase } from '../../lib/supabase';
 import {
   ArrowLeft,
   Save,
@@ -77,7 +79,8 @@ import {
   PanelLeftClose,
   AlertCircle,
   MoveUp,
-  MoveDown
+  MoveDown,
+  Newspaper
 } from 'lucide-react';
 
 interface ElementorBuilderProps {
@@ -124,7 +127,8 @@ const WIDGET_ICON_MAP: Record<string, React.FC<any>> = {
   Code2,
   Anchor,
   PanelLeftClose,
-  AlertCircle
+  AlertCircle,
+  Newspaper
 };
 
 const CURATED_IMAGE_PRESETS = [
@@ -160,11 +164,22 @@ export const ElementorBuilder: React.FC<ElementorBuilderProps> = ({
   onClose
 }) => {
   // Page Meta
-  const [title, setTitle] = useState(initialSection?.title || (initialSection?.isPage ? 'New page demo' : 'New Custom Section'));
+  // No hardcoded title/slug default for a brand-new page — the admin picks
+  // their own URL rather than silently reusing the same "new-page-demo" for
+  // every page (which used to cause separate pages to collide at one URL).
+  const [title, setTitle] = useState(initialSection?.title || (initialSection?.isPage ? '' : 'New Custom Section'));
   const [pageTarget, setPageTarget] = useState(initialSection?.pageTarget || '/');
   const [isPage, setIsPage] = useState<boolean>(initialSection?.isPage || false);
-  const [slug, setSlug] = useState(initialSection?.slug || (initialSection?.pageTarget?.replace(/^\//, '') || 'new-page-demo'));
+  const [slug, setSlug] = useState(
+    initialSection?.slug || (initialSection?.isPage ? '' : initialSection?.pageTarget?.replace(/^\//, '') || ''),
+  );
   const [status, setStatus] = useState<'published' | 'draft'>(initialSection?.status || 'published');
+
+  // SEO — never rendered on the page itself, only written into <head> (see
+  // DynamicCustomPage.tsx) for search engines to crawl and rank the page.
+  const [metaTitle, setMetaTitle] = useState(initialSection?.config?.metaTitle || '');
+  const [metaDescription, setMetaDescription] = useState(initialSection?.config?.metaDescription || '');
+  const [metaKeywords, setMetaKeywords] = useState(initialSection?.config?.metaKeywords || '');
 
   // Blocks tree - empty by default for new pages to match Elementor's blank canvas drop zone!
   const [blocks, setBlocks] = useState<ElementorBlock[]>(() => {
@@ -202,10 +217,12 @@ export const ElementorBuilder: React.FC<ElementorBuilderProps> = ({
   const [isPreviewMode, setIsPreviewMode] = useState(false);
   const [searchWidget, setSearchWidget] = useState('');
   const [showTemplatesModal, setShowTemplatesModal] = useState(false);
+  const [previewTemplate, setPreviewTemplate] = useState<ElementorTemplatePreset | null>(null);
   const [showJsonModal, setShowJsonModal] = useState(false);
   const [jsonText, setJsonText] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [activeSidebarTab, setActiveSidebarTab] = useState<'widgets' | 'inspector' | 'structure'>('widgets');
 
   // Elementor authentic sidebar and drop zone states
@@ -247,6 +264,32 @@ export const ElementorBuilder: React.FC<ElementorBuilderProps> = ({
       setActiveSidebarTab('inspector');
     }
   }, [selectedBlockId]);
+
+  // Data for the "Blog Posts" widget's inspector panel: every blog category
+  // (marker rows with category === '_blog_category_', same convention Admin
+  // > Blog's own category dropdown uses) and every real published post (for
+  // the "hand-pick specific posts" mode's checkbox list).
+  const [blogCategories, setBlogCategories] = useState<string[]>([]);
+  const [publishedPosts, setPublishedPosts] = useState<{ id: string; title: string; category: string }[]>([]);
+  useEffect(() => {
+    const RESERVED_CATEGORIES = ['_page_section_', '_form_lead_', '_banner_', '_blog_section_', '_blog_category_'];
+    (async () => {
+      const { data, error } = await supabase
+        .from('posts')
+        .select('id, title, category, status')
+        .order('created_at', { ascending: false });
+      if (!error && data) {
+        setBlogCategories(
+          data.filter((p: any) => p.category === '_blog_category_').map((p: any) => p.title),
+        );
+        setPublishedPosts(
+          data
+            .filter((p: any) => p.status === 'published' && !RESERVED_CATEGORIES.includes(p.category))
+            .map((p: any) => ({ id: p.id, title: p.title, category: p.category })),
+        );
+      }
+    })();
+  }, []);
 
   // Block Tree Updates
   const updateBlockRecursive = (
@@ -344,8 +387,8 @@ export const ElementorBuilder: React.FC<ElementorBuilderProps> = ({
     setActiveTargetColumn(null);
   };
 
-  const handleAddWidget = (widget: WidgetCatalogItem, targetIndex?: number) => {
-    if (activeTargetColumn) {
+  const handleAddWidget = (widget: WidgetCatalogItem, targetIndex?: number, forceTopLevel?: boolean) => {
+    if (activeTargetColumn && !forceTopLevel) {
       handleAddBlockToColumn(activeTargetColumn.blockId, activeTargetColumn.colIndex, widget.type);
       return;
     }
@@ -380,6 +423,7 @@ export const ElementorBuilder: React.FC<ElementorBuilderProps> = ({
 
     setBlocks(prev => [...prev, newBlock]);
     setSelectedBlockId(newBlock.id);
+    setActiveTargetColumn(null);
   };
 
   const handleMoveBlock = (id: string, direction: 'up' | 'down') => {
@@ -464,17 +508,32 @@ export const ElementorBuilder: React.FC<ElementorBuilderProps> = ({
     if (selectedBlockId === id) setSelectedBlockId(null);
   };
 
+  // Regenerates ids on a cloned block AND every nested column child — the
+  // preset objects are shared module-level constants, so without this,
+  // inserting the same template (or one with columns) more than once would
+  // hand out the exact same ids every time, which breaks React's keying and
+  // can make the newly inserted content fail to render/select correctly.
+  const deepCloneWithFreshIds = (block: ElementorBlock): ElementorBlock => ({
+    ...block,
+    id: generateBlockId(),
+    columnsData: block.columnsData?.map(col => col.map(deepCloneWithFreshIds)),
+  });
+
   const handleInsertTemplate = (preset: ElementorTemplatePreset) => {
-    // Clone with fresh IDs
-    const newBlocks: ElementorBlock[] = JSON.parse(JSON.stringify(preset.blocks)).map((b: ElementorBlock) => ({
-      ...b,
-      id: generateBlockId()
-    }));
+    const cloned: ElementorBlock[] = JSON.parse(JSON.stringify(preset.blocks));
+    const newBlocks: ElementorBlock[] = cloned.map(deepCloneWithFreshIds);
     setBlocks(prev => [...prev, ...newBlocks]);
+    setSelectedBlockId(newBlocks[0]?.id ?? null);
     setShowTemplatesModal(false);
+    setPreviewTemplate(null);
   };
 
   const handleSavePage = async () => {
+    if (isPage && !slug.trim()) {
+      setSaveError('Choose a page URL (slug) before saving.');
+      return;
+    }
+    setSaveError(null);
     setIsSaving(true);
     try {
       const finalTarget = isPage ? `/p/${slug.replace(/^\//, '')}` : pageTarget;
@@ -493,7 +552,10 @@ export const ElementorBuilder: React.FC<ElementorBuilderProps> = ({
           textColor: blocks[0]?.styles?.textColor || '#000000',
           fontFamily: 'serif',
           animation: 'none',
-          padding: 'medium'
+          padding: 'medium',
+          metaTitle: metaTitle.trim(),
+          metaDescription: metaDescription.trim(),
+          metaKeywords: metaKeywords.trim(),
         }
       };
 
@@ -520,7 +582,13 @@ export const ElementorBuilder: React.FC<ElementorBuilderProps> = ({
       const parsed = JSON.parse(dataStr);
       if (parsed.type === 'NEW_WIDGET') {
         const item = WIDGET_CATALOG.find(w => w.type === parsed.widgetType);
-        if (item) handleAddWidget(item);
+        // Dropping directly on the canvas/bottom "Add Section" zone is an
+        // explicit "add this here, at the page level" action — it must never
+        // get silently redirected into a column some earlier "Add Element"
+        // click left targeted (that stale target is exactly what made
+        // widgets/sections seem to stop appearing after a column had content).
+        setActiveTargetColumn(null);
+        if (item) handleAddWidget(item, undefined, true);
       }
     } catch (err) {
       console.warn(err);
@@ -645,28 +713,35 @@ export const ElementorBuilder: React.FC<ElementorBuilderProps> = ({
             <FileCode className="w-4 h-4" />
           </button>
 
-          <button
-            type="button"
-            onClick={handleSavePage}
-            disabled={isSaving}
-            className={`px-5 py-2 rounded-lg text-xs font-bold flex items-center gap-2 transition shadow-lg ${
-              saveSuccess 
-                ? 'bg-emerald-600 text-white' 
-                : 'bg-accent-600 hover:bg-accent-500 text-white'
-            }`}
-          >
-            {saveSuccess ? (
-              <>
-                <CheckCircle2 className="w-4 h-4" />
-                <span>Saved!</span>
-              </>
-            ) : (
-              <>
-                <Save className="w-4 h-4" />
-                <span>{isSaving ? 'Saving...' : 'Save & Publish'}</span>
-              </>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={handleSavePage}
+              disabled={isSaving}
+              className={`px-5 py-2 rounded-lg text-xs font-bold flex items-center gap-2 transition shadow-lg ${
+                saveSuccess
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-accent-600 hover:bg-accent-500 text-white'
+              }`}
+            >
+              {saveSuccess ? (
+                <>
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Saved!</span>
+                </>
+              ) : (
+                <>
+                  <Save className="w-4 h-4" />
+                  <span>{isSaving ? 'Saving...' : 'Save & Publish'}</span>
+                </>
+              )}
+            </button>
+            {saveError && (
+              <div className="absolute top-full right-0 mt-1.5 whitespace-nowrap px-3 py-1.5 rounded-lg bg-red-600 text-white text-[11px] font-bold shadow-lg z-10">
+                {saveError}
+              </div>
             )}
-          </button>
+          </div>
         </div>
       </header>
 
@@ -748,26 +823,6 @@ export const ElementorBuilder: React.FC<ElementorBuilderProps> = ({
                         className="w-full bg-white border border-[#d5d9de] text-slate-800 placeholder-slate-400 pl-9 pr-4 py-2 rounded-md text-xs outline-none focus:border-[#e01e5a] transition"
                       />
                     </div>
-                    {activeTargetColumn && (
-                      <div className="mt-2.5 p-2.5 bg-rose-50 border border-[#e01e5a]/30 rounded-lg flex items-center justify-between shadow-2xs animate-in fade-in">
-                        <div className="min-w-0 pr-2">
-                          <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#e01e5a]">
-                            <span className="w-2 h-2 rounded-full bg-[#e01e5a] animate-pulse"></span>
-                            Adding to: {activeTargetColumn.colName}
-                          </div>
-                          <p className="text-[10px] text-slate-600 truncate mt-0.5">
-                            Click any widget below to insert into this column
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setActiveTargetColumn(null)}
-                          className="px-2 py-1 text-[10px] font-bold bg-white text-slate-600 hover:text-slate-900 border border-slate-300 rounded shadow-2xs shrink-0 cursor-pointer"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    )}
                   </div>
 
                   <div className="flex-1 overflow-y-auto p-3 space-y-4 custom-scrollbar">
@@ -1375,6 +1430,44 @@ export const ElementorBuilder: React.FC<ElementorBuilderProps> = ({
                           {/* Iconbox */}
                           {selectedBlock.type === 'iconbox' && (
                             <>
+                              <div>
+                                <label className="block font-bold text-slate-400 mb-1">Icon</label>
+                                <select
+                                  value={selectedBlock.data.iconName || 'Sparkles'}
+                                  onChange={(e) => handleUpdateSelectedBlock(b => ({
+                                    ...b,
+                                    data: { ...b.data, iconName: e.target.value }
+                                  }))}
+                                  className="w-full bg-slate-800 border border-slate-700 px-3 py-2 rounded-lg text-white outline-none"
+                                >
+                                  <option value="Sparkles">Sparkles</option>
+                                  <option value="Moon">Moon</option>
+                                  <option value="BookOpen">BookOpen</option>
+                                  <option value="Compass">Compass</option>
+                                  <option value="HeartHandshake">HeartHandshake</option>
+                                  <option value="ShieldCheck">ShieldCheck</option>
+                                  <option value="Wind">Wind</option>
+                                  <option value="Home">Home</option>
+                                  <option value="Sun">Sun</option>
+                                  <option value="Eraser">Eraser</option>
+                                  <option value="ShieldAlert">ShieldAlert</option>
+                                  <option value="Briefcase">Briefcase</option>
+                                  <option value="Heart">Heart</option>
+                                  <option value="Clock">Clock</option>
+                                  <option value="Users">Users</option>
+                                  <option value="Globe">Globe</option>
+                                  <option value="Search">Search</option>
+                                  <option value="Shield">Shield</option>
+                                  <option value="Award">Award</option>
+                                  <option value="Lock">Lock</option>
+                                  <option value="Brain">Brain</option>
+                                  <option value="Plane">Plane</option>
+                                  <option value="Phone">Phone</option>
+                                  <option value="MapPin">MapPin</option>
+                                  <option value="Star">Star</option>
+                                  <option value="CheckCircle2">CheckCircle2</option>
+                                </select>
+                              </div>
                               <div>
                                 <label className="block font-bold text-slate-400 mb-1">Feature Title</label>
                                 <input
@@ -2433,6 +2526,123 @@ export const ElementorBuilder: React.FC<ElementorBuilderProps> = ({
                             </div>
                           )}
 
+                          {selectedBlock.type === 'blog_posts' && (
+                            <div className="space-y-3">
+                              <div>
+                                <label className="block font-bold text-slate-400 mb-1 text-xs">Section Heading</label>
+                                <input
+                                  type="text"
+                                  value={selectedBlock.data.blogPostsHeading ?? ''}
+                                  onChange={(e) => handleUpdateSelectedBlock(b => ({
+                                    ...b,
+                                    data: { ...b.data, blogPostsHeading: e.target.value }
+                                  }))}
+                                  placeholder="From Our Blog"
+                                  className="w-full bg-slate-800 border border-slate-700 px-3 py-2 rounded-lg text-white outline-none text-xs"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block font-bold text-slate-400 mb-1 text-xs">Which Posts?</label>
+                                <div className="grid grid-cols-2 gap-1.5">
+                                  {([
+                                    { key: 'category', label: 'By Category' },
+                                    { key: 'manual', label: 'Hand-Picked' },
+                                  ] as const).map(opt => (
+                                    <button
+                                      key={opt.key}
+                                      type="button"
+                                      onClick={() => handleUpdateSelectedBlock(b => ({
+                                        ...b,
+                                        data: { ...b.data, blogPostsMode: opt.key }
+                                      }))}
+                                      className={`py-1.5 rounded text-[11px] font-bold transition ${
+                                        (selectedBlock.data.blogPostsMode || 'category') === opt.key
+                                          ? 'bg-[#e01e5a] text-white'
+                                          : 'bg-slate-800 text-slate-400 hover:text-white'
+                                      }`}
+                                    >
+                                      {opt.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+
+                              {(selectedBlock.data.blogPostsMode || 'category') === 'category' ? (
+                                <div>
+                                  <label className="block font-bold text-slate-400 mb-1 text-xs">Category</label>
+                                  <select
+                                    value={selectedBlock.data.blogPostCategory || ''}
+                                    onChange={(e) => handleUpdateSelectedBlock(b => ({
+                                      ...b,
+                                      data: { ...b.data, blogPostCategory: e.target.value }
+                                    }))}
+                                    className="w-full bg-slate-800 border border-slate-700 px-3 py-2 rounded-lg text-white outline-none text-xs"
+                                  >
+                                    <option value="">Select a category...</option>
+                                    {blogCategories.map((cat) => (
+                                      <option key={cat} value={cat}>{cat}</option>
+                                    ))}
+                                  </select>
+                                  <p className="text-[10px] text-slate-500 mt-1">
+                                    Shows every published post in this category, newest first — updates automatically as posts are added.
+                                  </p>
+                                </div>
+                              ) : (
+                                <div>
+                                  <label className="block font-bold text-slate-400 mb-1 text-xs">
+                                    Posts ({(selectedBlock.data.blogPostIds || []).length} selected)
+                                  </label>
+                                  <div className="max-h-48 overflow-y-auto border border-slate-700 rounded-lg divide-y divide-slate-800">
+                                    {publishedPosts.length === 0 && (
+                                      <p className="text-[11px] text-slate-500 p-3">No published posts yet.</p>
+                                    )}
+                                    {publishedPosts.map((post) => {
+                                      const ids: string[] = selectedBlock.data.blogPostIds || [];
+                                      const checked = ids.includes(post.id);
+                                      return (
+                                        <label
+                                          key={post.id}
+                                          className="flex items-center gap-2 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800 cursor-pointer"
+                                        >
+                                          <input
+                                            type="checkbox"
+                                            checked={checked}
+                                            onChange={() => handleUpdateSelectedBlock(b => {
+                                              const current: string[] = b.data.blogPostIds || [];
+                                              const next = checked
+                                                ? current.filter((id) => id !== post.id)
+                                                : [...current, post.id];
+                                              return { ...b, data: { ...b.data, blogPostIds: next } };
+                                            })}
+                                          />
+                                          <span className="truncate">{post.title}</span>
+                                        </label>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
+
+                              {(selectedBlock.data.blogPostsMode || 'category') === 'category' && (
+                                <div>
+                                  <label className="block font-bold text-slate-400 mb-1 text-xs">Max Posts to Show</label>
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={12}
+                                    value={selectedBlock.data.blogPostsLimit ?? 3}
+                                    onChange={(e) => handleUpdateSelectedBlock(b => ({
+                                      ...b,
+                                      data: { ...b.data, blogPostsLimit: Math.max(1, Math.min(12, Number(e.target.value) || 1)) }
+                                    }))}
+                                    className="w-full bg-slate-800 border border-slate-700 px-3 py-2 rounded-lg text-white outline-none text-xs"
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          )}
+
                           {/* Columns Layout Selector & Elements Manager */}
                           {(selectedBlock.type === 'columns' || selectedBlock.type === 'inner_section') && (
                             <div className="space-y-4">
@@ -2964,6 +3174,61 @@ export const ElementorBuilder: React.FC<ElementorBuilderProps> = ({
                   </div>
                 </div>
 
+                {/* SEO Settings — admin-only; never rendered on the page itself, only
+                    written into <head> meta tags for Google/search engines to crawl. */}
+                {isPage && (
+                  <div className="p-3 bg-slate-800/80 rounded-xl border border-slate-700 space-y-3">
+                    <span className="font-bold text-white text-xs block">SEO Settings</span>
+                    <p className="text-[10px] text-slate-500 -mt-2">
+                      Only used by search engines (Google, Bing, etc.) to crawl and rank this page. Visitors never see this.
+                    </p>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="font-bold text-slate-400">Meta Title</label>
+                        <span className={`text-[10px] font-bold ${metaTitle.length > 60 ? 'text-amber-400' : 'text-slate-500'}`}>
+                          {metaTitle.length}/60
+                        </span>
+                      </div>
+                      <input
+                        type="text"
+                        value={metaTitle}
+                        onChange={(e) => setMetaTitle(e.target.value)}
+                        placeholder={title || 'Page title for search results'}
+                        className="w-full bg-slate-900 border border-slate-700 px-3 py-2 rounded-lg text-white outline-none focus:border-accent-500"
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="font-bold text-slate-400">Meta Description</label>
+                        <span className={`text-[10px] font-bold ${metaDescription.length > 160 ? 'text-amber-400' : 'text-slate-500'}`}>
+                          {metaDescription.length}/160
+                        </span>
+                      </div>
+                      <textarea
+                        value={metaDescription}
+                        onChange={(e) => setMetaDescription(e.target.value)}
+                        rows={3}
+                        placeholder="A short summary shown under the title in Google search results"
+                        className="w-full bg-slate-900 border border-slate-700 px-3 py-2 rounded-lg text-white outline-none focus:border-accent-500 resize-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block font-bold text-slate-400 mb-1">Meta Keywords</label>
+                      <input
+                        type="text"
+                        value={metaKeywords}
+                        onChange={(e) => setMetaKeywords(e.target.value)}
+                        placeholder="e.g. istikhara, rohani ilaj, dua request"
+                        className="w-full bg-slate-900 border border-slate-700 px-3 py-2 rounded-lg text-white outline-none focus:border-accent-500 font-mono"
+                      />
+                      <p className="text-[10px] text-slate-500 mt-1">Comma-separated. Most search engines mostly ignore this now, but it's harmless to set.</p>
+                    </div>
+                  </div>
+                )}
+
                 {/* Clear canvas button */}
                 <div className="pt-4 border-t border-slate-800">
                   <button
@@ -3057,8 +3322,8 @@ export const ElementorBuilder: React.FC<ElementorBuilderProps> = ({
           className="flex-1 bg-slate-950 overflow-y-auto p-4 md:p-8 flex flex-col items-center custom-scrollbar"
         >
           {/* Responsive Canvas Width Container */}
-          <div 
-            className={`w-full transition-all duration-300 shadow-2xl bg-white text-slate-900 rounded-xl overflow-hidden min-h-[700px] flex flex-col ${
+          <div
+            className={`w-full shrink-0 transition-all duration-300 shadow-2xl bg-white text-slate-900 rounded-xl overflow-hidden min-h-[700px] flex flex-col ${
               deviceView === 'mobile' ? 'max-w-[375px] my-4 ring-8 ring-slate-800 rounded-3xl' :
               deviceView === 'tablet' ? 'max-w-[768px] my-4 ring-8 ring-slate-800 rounded-2xl' :
               'max-w-full'
@@ -3073,16 +3338,27 @@ export const ElementorBuilder: React.FC<ElementorBuilderProps> = ({
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     className="text-3xl sm:text-4xl md:text-5xl font-serif font-bold text-slate-900 bg-transparent border-b-2 border-transparent hover:border-slate-300 focus:border-[#e01e5a] outline-none transition w-full px-1 py-0.5"
-                    placeholder="New page demo"
+                    placeholder="Untitled Page"
                   />
                   <Pencil className="w-4 h-4 text-slate-400 opacity-0 group-hover/title:opacity-100 transition cursor-pointer" />
                 </div>
                 {isPage && (
-                  <div className="text-xs text-slate-400 mt-1 pl-1 flex items-center gap-2">
+                  <div className="text-xs text-slate-400 mt-1 pl-1 flex items-center gap-2 flex-wrap">
                     <span>Page URL:</span>
-                    <span className="font-mono text-slate-600 font-semibold bg-slate-100 px-1.5 py-0.5 rounded">
-                      /p/{slug}
+                    <span className="flex items-center bg-slate-100 border border-slate-200 rounded px-1.5 py-0.5 font-mono text-slate-600 font-semibold focus-within:border-[#e01e5a]">
+                      <span className="text-slate-400">/p/</span>
+                      <input
+                        type="text"
+                        value={slug}
+                        onChange={(e) => {
+                          setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-_]/g, ''));
+                          setSaveError(null);
+                        }}
+                        placeholder="choose-a-url"
+                        className="bg-transparent outline-none w-28 sm:w-40"
+                      />
                     </span>
+                    <MenuDisplayPicker pageTarget={slug ? `/p/${slug}` : ''} pageTitle={title} variant="compact" />
                   </div>
                 )}
               </div>
@@ -3100,7 +3376,8 @@ export const ElementorBuilder: React.FC<ElementorBuilderProps> = ({
                 onDeleteBlock={handleDeleteBlock}
                 onAddBlockHere={(targetIdx) => {
                   const widget = WIDGET_CATALOG.find(w => w.type === 'heading') || WIDGET_CATALOG[0];
-                  handleAddWidget(widget, targetIdx);
+                  setActiveTargetColumn(null);
+                  handleAddWidget(widget, targetIdx, true);
                 }}
                 onDropBlockIntoColumn={handleAddBlockToColumn}
                 onAddBlockToColumn={handleAddBlockToColumn}
@@ -3288,37 +3565,107 @@ export const ElementorBuilder: React.FC<ElementorBuilderProps> = ({
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-6 grid grid-cols-1 md:grid-cols-2 gap-6 custom-scrollbar">
+            <div className="flex-1 min-h-0 overflow-y-auto p-6 grid grid-cols-1 md:grid-cols-2 auto-rows-max gap-6 custom-scrollbar">
               {ELEMENTOR_PRESET_TEMPLATES.map(tmpl => (
-                <div 
+                <div
                   key={tmpl.id}
-                  className="rounded-2xl bg-slate-800/80 border border-slate-700/80 overflow-hidden hover:border-accent-500 transition group flex flex-col"
+                  className="rounded-2xl bg-slate-800/80 border border-slate-700/80 overflow-hidden hover:border-accent-500 transition group"
                 >
-                  <div className="h-44 overflow-hidden relative">
-                    <img 
-                      src={tmpl.thumbnail} 
-                      alt={tmpl.name} 
-                      className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
-                    />
+                  {/* Small live render of the template's actual blocks, scaled
+                      down to fit — a real preview, not a generic stock photo.
+                      Clicking it opens the full-size Preview modal.
+                      Deliberately plain block layout (not flex/grid) for this
+                      card: nesting this inside the modal's CSS grid + a
+                      flex-1/overflow-y-auto scroll ancestor was compressing
+                      everything below h-44 down to ~0px instead of scrolling. */}
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setPreviewTemplate(tmpl)}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setPreviewTemplate(tmpl); }}
+                    className="h-44 shrink-0 overflow-hidden relative bg-white w-full text-left cursor-pointer block"
+                    title="Click to preview this template"
+                  >
+                    <div
+                      className="absolute top-0 left-0 pointer-events-none origin-top-left"
+                      style={{ width: '400%', transform: 'scale(0.25)' }}
+                    >
+                      <ElementorRenderer blocks={tmpl.blocks} isBuilderMode={false} />
+                    </div>
+                    <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition flex items-center justify-center">
+                      <span className="opacity-0 group-hover:opacity-100 transition flex items-center gap-1.5 text-white text-xs font-bold bg-black/70 px-3 py-1.5 rounded-full">
+                        <Eye className="w-3.5 h-3.5" /> Preview
+                      </span>
+                    </div>
                     <div className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-slate-900/80 backdrop-blur-md text-[10px] font-bold text-accent-400">
                       {tmpl.category}
                     </div>
                   </div>
-                  <div className="p-5 flex-1 flex flex-col justify-between">
+                  <div className="p-5">
                     <div>
                       <h4 className="font-serif font-bold text-base text-white mb-1">{tmpl.name}</h4>
                       <p className="text-xs text-slate-400 leading-relaxed mb-4">{tmpl.description}</p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => handleInsertTemplate(tmpl)}
-                      className="w-full py-2.5 rounded-xl bg-accent-600 hover:bg-accent-500 text-white font-bold text-xs shadow-md transition flex items-center justify-center gap-2"
-                    >
-                      <Plus className="w-4 h-4" /> Insert Template
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewTemplate(tmpl)}
+                        className="flex-1 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-bold text-xs shadow-md transition flex items-center justify-center gap-2"
+                      >
+                        <Eye className="w-4 h-4" /> Preview
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleInsertTemplate(tmpl)}
+                        className="flex-1 py-2.5 rounded-xl bg-accent-600 hover:bg-accent-500 text-white font-bold text-xs shadow-md transition flex items-center justify-center gap-2"
+                      >
+                        <Plus className="w-4 h-4" /> Use This
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Template Preview Modal — full-size live render, closeable, with the
+          option to insert it straight from here. */}
+      {previewTemplate && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setPreviewTemplate(null)}
+        >
+          <div
+            className="bg-white rounded-2xl w-full max-w-5xl max-h-[90vh] overflow-hidden flex flex-col shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-50 shrink-0">
+              <div className="min-w-0 pr-4">
+                <h4 className="font-serif font-bold text-lg text-slate-900 truncate">{previewTemplate.name}</h4>
+                <p className="text-xs text-slate-500 truncate">{previewTemplate.description}</p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleInsertTemplate(previewTemplate)}
+                  className="px-4 py-2 rounded-xl bg-accent-600 hover:bg-accent-500 text-white font-bold text-xs shadow-md transition flex items-center gap-2"
+                >
+                  <Plus className="w-4 h-4" /> Use This Template
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewTemplate(null)}
+                  className="p-2 rounded-lg hover:bg-slate-200 text-slate-500 hover:text-slate-800 transition"
+                  title="Close preview"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 overflow-y-auto bg-white custom-scrollbar">
+              <ElementorRenderer blocks={previewTemplate.blocks} isBuilderMode={false} />
             </div>
           </div>
         </div>

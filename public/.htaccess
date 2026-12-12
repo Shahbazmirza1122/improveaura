@@ -1,0 +1,18 @@
+# Single-page app fallback for React Router (BrowserRouter).
+# Without this, Hostinger's web server returns a real 404 for any route that
+# isn't an actual file on disk (e.g. /admin, /blog/some-post), since those
+# paths only exist client-side after index.html's JS bundle loads and reads
+# the URL. This rewrites any such request to index.html instead, letting the
+# app's router take over and render the right page.
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+
+  # Let real files and directories (assets, images, etc.) be served as-is.
+  RewriteCond %{REQUEST_FILENAME} -f [OR]
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^ - [L]
+
+  # Everything else falls back to index.html.
+  RewriteRule ^ index.html [L]
+</IfModule>

@@ -19,6 +19,7 @@ import {
   PRODUCT_COUNTDOWN_POSITIONS 
 } from '../data/storeSettings';
 import { Product } from '../data/products';
+import { formatPrice } from '../lib/pricing';
 
 interface ProductCountdownTimerProps {
   countdown: ProductCountdown;
@@ -95,8 +96,8 @@ export const ProductCountdownTimer: React.FC<ProductCountdownTimerProps> = ({
   const canMoveUp = currentPosMeta.stepNumber > 1;
   const canMoveDown = currentPosMeta.stepNumber < PRODUCT_COUNTDOWN_POSITIONS.length;
 
-  const discountPrice = countdown.discountPrice || product.salePrice || product.price;
-  const originalPrice = countdown.originalPrice || product.price;
+  const discountPrice = formatPrice(countdown.discountPrice || product.salePrice || product.price, product.currency);
+  const originalPrice = formatPrice(countdown.originalPrice || product.price, product.currency);
   const dealTitle = countdown.title || product.name;
   const dealTag = countdown.tag || 'Flash Blessed Deal';
   const urgencyNote = countdown.urgencyText || 'Limited consecrated units remaining at this blessed discount.';

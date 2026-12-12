@@ -178,7 +178,7 @@ const QuranPage: React.FC = () => {
   const nextSurah = currentIndex >= 0 && currentIndex < surahs.length - 1 ? surahs[currentIndex + 1] : null;
 
   return (
-    <div className="bg-white min-h-screen pt-[70px] md:pt-[136px] pb-20 relative overflow-hidden">
+    <div className="bg-white min-h-screen  pb-20 relative overflow-hidden">
       <audio ref={audioRef} className="hidden" />
 
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">

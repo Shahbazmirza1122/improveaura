@@ -5,6 +5,9 @@ import { Calendar, User, ArrowLeft, ArrowRight, Search, Clock, ChevronRight, Tag
 import { BlogPost } from '../types';
 import BlogContentRenderer from '../components/BlogContentRenderer';
 import { supabase } from '../lib/supabase';
+import { getCoverImageStyle } from '../lib/coverImageCrop';
+import { applySeoMeta } from '../lib/seoMeta';
+import { extractPlainText } from '../lib/seoText';
 
 // --- Dummy Data (Consistent with Blog.tsx but with full content) ---
 const createRichContent = (paragraphs: string[], image?: string, quote?: string) => {
@@ -79,7 +82,7 @@ const dummyOtherPosts: BlogPost[] = [
     title: "The Evil Eye: Understanding and Protection in the Modern Age",
     excerpt: "Explore the ancient concept of the 'evil eye' (Nazar) and discover practical spiritual remedies and daily practices to protect your energy and blessings from envy.",
     content: "Full content would be rendered here.",
-    author: "Jaadu ki kaat",
+    author: "Improveaura",
     date: "July 08, 2024",
     imageUrl: "https://images.unsplash.com/photo-1559819225-3b2a578358ab?q=80&w=800&auto=format&fit=crop",
     category: "Protection"
@@ -173,7 +176,7 @@ const BlogPostPage: React.FC = () => {
 
   const handleShare = async (platform: string) => {
     const url = window.location.href;
-    const title = post?.title || 'Check out this post from Jaadu ki kaat Journal';
+    const title = post?.title || 'Check out this post from Improveaura Journal';
     
     setShareMenuOpen(false);
 
@@ -230,12 +233,62 @@ const BlogPostPage: React.FC = () => {
                  console.warn("Supabase fetch failed or returned no posts. Falling back to dummy data.");
                  allPosts = [dummyLatestPost, ...dummyOtherPosts];
             } else {
-                 allPosts = data.map((p: any) => ({
-                    ...p,
-                    imageUrl: p.image_url || p.imageUrl,
-                    relatedIds: p.related_ids || p.relatedIds,
-                    isLatest: p.is_latest || p.isLatest
-                }));
+                 allPosts = data.map((p: any) => {
+                    const relatedRaw = p.related_ids || p.relatedIds;
+                    let coverWidth: number | undefined;
+                    let coverHeight: number | undefined;
+                    let coverCropX: number | undefined;
+                    let coverCropY: number | undefined;
+                    let coverCropWidth: number | undefined;
+                    let coverCropHeight: number | undefined;
+                    let slug: string | undefined;
+                    let seoKeywords: string | undefined;
+                    let tags: string[] | undefined;
+                    let metaTitle: string | undefined;
+                    let metaDescription: string | undefined;
+                    let canonicalUrl: string | undefined;
+                    let ogImage: string | undefined;
+                    let noindex: boolean | undefined;
+                    if (Array.isArray(relatedRaw) && relatedRaw.length > 0) {
+                        try {
+                            const parsed = JSON.parse(relatedRaw[0]);
+                            if (typeof parsed.coverWidth === "number") coverWidth = parsed.coverWidth;
+                            if (typeof parsed.coverHeight === "number") coverHeight = parsed.coverHeight;
+                            if (typeof parsed.coverCropX === "number") coverCropX = parsed.coverCropX;
+                            if (typeof parsed.coverCropY === "number") coverCropY = parsed.coverCropY;
+                            if (typeof parsed.coverCropWidth === "number") coverCropWidth = parsed.coverCropWidth;
+                            if (typeof parsed.coverCropHeight === "number") coverCropHeight = parsed.coverCropHeight;
+                            if (typeof parsed.slug === "string") slug = parsed.slug;
+                            if (typeof parsed.seoKeywords === "string") seoKeywords = parsed.seoKeywords;
+                            if (Array.isArray(parsed.tags)) tags = parsed.tags;
+                            if (typeof parsed.metaTitle === "string") metaTitle = parsed.metaTitle;
+                            if (typeof parsed.metaDescription === "string") metaDescription = parsed.metaDescription;
+                            if (typeof parsed.canonicalUrl === "string") canonicalUrl = parsed.canonicalUrl;
+                            if (typeof parsed.ogImage === "string") ogImage = parsed.ogImage;
+                            if (typeof parsed.noindex === "boolean") noindex = parsed.noindex;
+                        } catch (e) {}
+                    }
+                    return {
+                        ...p,
+                        imageUrl: p.image_url || p.imageUrl,
+                        relatedIds: relatedRaw,
+                        isLatest: p.is_latest || p.isLatest,
+                        coverWidth,
+                        coverHeight,
+                        coverCropX,
+                        coverCropY,
+                        coverCropWidth,
+                        coverCropHeight,
+                        slug,
+                        seoKeywords,
+                        tags,
+                        metaTitle,
+                        metaDescription,
+                        canonicalUrl,
+                        ogImage,
+                        noindex,
+                    };
+                 });
             }
         } catch (e) {
             console.warn("Supabase fetch threw an error. Falling back to dummy data.", e);
@@ -273,13 +326,47 @@ const BlogPostPage: React.FC = () => {
             setRelevantPosts(others.slice(0, 3));
         } else {
             console.warn(`Post with id "${id}" not found. Navigating back to blog.`);
-            navigate('/blog');
+            navigate('/blog', { replace: true });
         }
         setLoading(false);
     };
 
     fetchData();
   }, [id, navigate]);
+
+  useEffect(() => {
+    if (!post) return;
+
+    const siteName = "Improveaura";
+    const title = post.metaTitle || `${post.title} | ${siteName}`;
+    const description = post.metaDescription || post.excerpt || extractPlainText(post.content).slice(0, 160);
+    const canonical = post.canonicalUrl || window.location.href;
+    const image = post.ogImage || post.imageUrl;
+
+    const cleanup = applySeoMeta({
+      title,
+      description,
+      keywords: post.seoKeywords,
+      canonical,
+      image,
+      type: "article",
+      noindex: post.noindex,
+      structuredData: {
+        "@context": "https://schema.org",
+        "@type": "Article",
+        headline: post.title,
+        description,
+        image: image ? [image] : undefined,
+        datePublished: post.date,
+        author: { "@type": "Person", name: post.author },
+        publisher: { "@type": "Organization", name: siteName },
+        keywords: post.tags?.join(", ") || post.seoKeywords,
+        mainEntityOfPage: canonical,
+      },
+    });
+
+    return cleanup;
+  }, [post]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -304,7 +391,7 @@ const BlogPostPage: React.FC = () => {
 
   if (loading) {
     return (
-        <div className="bg-spirit-50 min-h-screen pt-40 pb-20">
+        <div className="bg-spirit-50 min-h-screen pt-10 pb-20">
             <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 animate-pulse">
                 {/* Header Actions Skeleton */}
                 <div className="flex justify-between mb-6">
@@ -358,7 +445,7 @@ const BlogPostPage: React.FC = () => {
   if (!post) return null;
 
   return (
-    <div className="bg-spirit-50 min-h-screen pt-40 pb-20">
+    <div className="bg-spirit-50 min-h-screen pt-10 pb-20">
       <div className={`w-full mx-auto transition-all duration-300 ${isSidebarOpen ? 'max-w-[95%] px-4 sm:px-6 lg:px-8' : 'max-w-[96%] px-4 sm:px-6 lg:px-8'}`}>
         
         <div className="sticky top-[41px] md:top-[105px] z-40 py-4 bg-spirit-50/95 backdrop-blur-md rounded-b-xl px-4 shadow-[0_4px_20px_-10px_rgba(0,0,0,0.1)] flex flex-wrap items-center justify-between mb-6 gap-4">
@@ -434,8 +521,30 @@ const BlogPostPage: React.FC = () => {
           
           <div className={`${isSidebarOpen ? 'lg:w-3/4' : 'w-full'} transition-all duration-300 space-y-12`}>
             <article className="bg-white shadow-sm overflow-hidden animate-fade-in transition-all duration-300 rounded-2xl border border-spirit-100">
-              <div className="h-64 md:h-[600px] w-full overflow-hidden relative">
-                <img src={post.imageUrl} alt={post.title} className="w-full h-full object-cover"/>
+              <div
+                className={`overflow-hidden relative ${post.coverWidth && post.coverHeight ? "mx-auto" : "w-full h-64 md:h-[600px]"}`}
+                style={post.coverWidth && post.coverHeight ? { width: post.coverWidth, height: post.coverHeight, maxWidth: "100%" } : undefined}
+              >
+                {(() => {
+                  const cropStyle = getCoverImageStyle(
+                    post.coverCropWidth
+                      ? {
+                          x: post.coverCropX || 0,
+                          y: post.coverCropY || 0,
+                          width: post.coverCropWidth,
+                          height: post.coverCropHeight || post.coverCropWidth,
+                        }
+                      : null
+                  );
+                  return (
+                    <img
+                      src={post.imageUrl}
+                      alt={post.title}
+                      className={cropStyle ? "" : "w-full h-full object-cover"}
+                      style={cropStyle}
+                    />
+                  );
+                })()}
                 {post.category && (
                     <div className="absolute bottom-0 left-0 right-0 p-4 md:p-8">
                       <Link to={`/blog?category=${post.category}`} className="bg-white/90 backdrop-blur-sm px-4 py-1.5 rounded-full text-sm font-bold text-spirit-800 shadow-sm hover:bg-white transition inline-block">
@@ -452,8 +561,17 @@ const BlogPostPage: React.FC = () => {
                 </div>
                 <h1 className="text-3xl md:text-5xl font-serif font-bold text-spirit-900 mb-8 leading-tight">{post.title}</h1>
                 <BlogContentRenderer content={post.content} />
-                <div className="mt-12 pt-8 border-t border-gray-100 flex items-center space-x-2">
-                   <Tag className="w-5 h-5 text-spirit-400" /><span className="text-sm text-gray-500">Tags: Spirituality, {post.category || 'General'}</span>
+                <div className="mt-12 pt-8 border-t border-gray-100 flex flex-wrap items-center gap-2">
+                   <Tag className="w-5 h-5 text-spirit-400 mr-1" />
+                   {(post.tags && post.tags.length > 0 ? post.tags : [post.category || 'General']).map((tag) => (
+                     <Link
+                       key={tag}
+                       to={`/blog?search=${encodeURIComponent(tag)}`}
+                       className="text-xs font-bold bg-spirit-50 text-spirit-700 px-3 py-1 rounded-full hover:bg-spirit-100 transition-colors"
+                     >
+                       {tag}
+                     </Link>
+                   ))}
                 </div>
               </div>
             </article>

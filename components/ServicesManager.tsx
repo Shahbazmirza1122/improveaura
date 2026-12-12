@@ -38,18 +38,22 @@ import {
   Filter,
   Package,
   ScrollText,
-  AlertCircle
+  AlertCircle,
+  Megaphone
 } from 'lucide-react';
-import { 
-  ServiceItem, 
-  ServiceCategoryItem, 
-  getStoredServices, 
-  saveStoredServices, 
-  getStoredServiceCategories, 
-  saveStoredServiceCategories 
+import {
+  ServiceItem,
+  ServiceCategoryItem,
+  getStoredServices,
+  saveStoredServices,
+  getStoredServiceCategories,
+  saveStoredServiceCategories
 } from '../data/servicesData';
 import { supabase } from '../lib/supabase';
 import { Product } from '../data/products';
+import { type CategoryPageExtras, DEFAULT_PAGE_EXTRAS, parsePageExtras, HERO_IMAGE_TRANSITIONS, HERO_TEXT_ANIMATIONS } from '../lib/categoryPageExtras';
+import { adminDb } from '../lib/adminAuth';
+import { useAdminSession } from '../context/AdminSessionContext';
 
 // Map icon names to Lucide icons
 export const ICON_MAP: Record<string, React.ComponentType<{ className?: string; size?: number; strokeWidth?: number }>> = {
@@ -119,6 +123,8 @@ export const ServicesManager: React.FC<ServicesManagerProps> = ({
   posts = [],
   onNotification,
 }) => {
+  const session = useAdminSession();
+
   // Main view state
   const [activeSubTab, setActiveSubTab] = useState<'services' | 'categories'>('services');
   const [searchTerm, setSearchTerm] = useState('');
@@ -178,10 +184,12 @@ export const ServicesManager: React.FC<ServicesManagerProps> = ({
     name: string;
     description: string;
     imageUrl: string;
+    pageExtras: CategoryPageExtras;
   }>({
     name: '',
     description: '',
     imageUrl: '',
+    pageExtras: DEFAULT_PAGE_EXTRAS,
   });
 
   // Validation Error States
@@ -210,6 +218,7 @@ export const ServicesManager: React.FC<ServicesManagerProps> = ({
           imageUrl: c.image_url || '',
           relatedProducts: c.related_products || [],
           relatedArticles: c.related_articles || [],
+          pageExtras: parsePageExtras(c.page_extras),
           createdAt: c.created_at,
         }));
         setCategories(mapped);
@@ -385,42 +394,38 @@ export const ServicesManager: React.FC<ServicesManagerProps> = ({
 
     // 2. Sync to Supabase services table
     try {
+      if (!session) throw new Error('Please log in again.');
       if (editingServiceId) {
-        await supabase
-          .from('services')
-          .update({
-            title: servicePayload.title,
-            slug: servicePayload.slug,
-            description: servicePayload.description,
-            content: servicePayload.content,
-            category: servicePayload.category,
-            category_id: isUUID(servicePayload.categoryId) ? servicePayload.categoryId : null,
-            icon: servicePayload.icon,
-            image_url: servicePayload.imageUrl || null,
-            price: servicePayload.price,
-            duration: servicePayload.duration,
-            features: servicePayload.features,
-            status: servicePayload.status,
-          })
-          .eq('id', editingServiceId);
+        await adminDb.update('services', editingServiceId, {
+          title: servicePayload.title,
+          slug: servicePayload.slug,
+          description: servicePayload.description,
+          content: servicePayload.content,
+          category: servicePayload.category,
+          category_id: isUUID(servicePayload.categoryId) ? servicePayload.categoryId : null,
+          icon: servicePayload.icon,
+          image_url: servicePayload.imageUrl || null,
+          price: servicePayload.price,
+          duration: servicePayload.duration,
+          features: servicePayload.features,
+          status: servicePayload.status,
+        }, session.token);
       } else {
-        await supabase
-          .from('services')
-          .insert([{
-            id: servicePayload.id,
-            title: servicePayload.title,
-            slug: servicePayload.slug,
-            description: servicePayload.description,
-            content: servicePayload.content,
-            category: servicePayload.category,
-            category_id: isUUID(servicePayload.categoryId) ? servicePayload.categoryId : null,
-            icon: servicePayload.icon,
-            image_url: servicePayload.imageUrl || null,
-            price: servicePayload.price,
-            duration: servicePayload.duration,
-            features: servicePayload.features,
-            status: servicePayload.status,
-          }]);
+        await adminDb.insert('services', [{
+          id: servicePayload.id,
+          title: servicePayload.title,
+          slug: servicePayload.slug,
+          description: servicePayload.description,
+          content: servicePayload.content,
+          category: servicePayload.category,
+          category_id: isUUID(servicePayload.categoryId) ? servicePayload.categoryId : null,
+          icon: servicePayload.icon,
+          image_url: servicePayload.imageUrl || null,
+          price: servicePayload.price,
+          duration: servicePayload.duration,
+          features: servicePayload.features,
+          status: servicePayload.status,
+        }], session.token);
       }
     } catch (err) {
       console.warn('Could not sync service to Supabase (saved locally):', err);
@@ -438,6 +443,7 @@ export const ServicesManager: React.FC<ServicesManagerProps> = ({
       name: '',
       description: '',
       imageUrl: '',
+      pageExtras: DEFAULT_PAGE_EXTRAS,
     });
     setEditingCategoryId(null);
     setIsCategoryModalOpen(true);
@@ -449,10 +455,50 @@ export const ServicesManager: React.FC<ServicesManagerProps> = ({
       name: cat.name,
       description: cat.description,
       imageUrl: cat.imageUrl,
+      pageExtras: parsePageExtras(cat.pageExtras),
     });
     setEditingCategoryId(cat.id);
     setIsCategoryModalOpen(true);
   };
+
+  // Helpers for editing the nested CTA / process "page extras" fields on a
+  // category (see components/CategoryPageTemplate.tsx).
+  const updateCategoryCta = (patch: Partial<CategoryPageExtras['cta']>) =>
+    setCategoryForm((f) => ({ ...f, pageExtras: { ...f.pageExtras, cta: { ...f.pageExtras.cta, ...patch } } }));
+
+  const updateCategoryProcess = (patch: Partial<CategoryPageExtras['process']>) =>
+    setCategoryForm((f) => ({ ...f, pageExtras: { ...f.pageExtras, process: { ...f.pageExtras.process, ...patch } } }));
+
+  const updateCategoryHero = (patch: Partial<CategoryPageExtras['hero']>) =>
+    setCategoryForm((f) => ({ ...f, pageExtras: { ...f.pageExtras, hero: { ...f.pageExtras.hero, ...patch } } }));
+
+  const updateCategoryStep = (idx: number, patch: Partial<{ title: string; description: string }>) =>
+    setCategoryForm((f) => {
+      const steps = [...f.pageExtras.process.steps];
+      steps[idx] = { ...steps[idx], ...patch };
+      return { ...f, pageExtras: { ...f.pageExtras, process: { ...f.pageExtras.process, steps } } };
+    });
+
+  const addCategoryStep = () =>
+    setCategoryForm((f) => {
+      if (f.pageExtras.process.steps.length >= 3) return f;
+      return {
+        ...f,
+        pageExtras: {
+          ...f.pageExtras,
+          process: { ...f.pageExtras.process, steps: [...f.pageExtras.process.steps, { title: '', description: '' }] },
+        },
+      };
+    });
+
+  const removeCategoryStep = (idx: number) =>
+    setCategoryForm((f) => ({
+      ...f,
+      pageExtras: {
+        ...f.pageExtras,
+        process: { ...f.pageExtras.process, steps: f.pageExtras.process.steps.filter((_, i) => i !== idx) },
+      },
+    }));
 
   const handleSaveCategory = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -470,6 +516,7 @@ export const ServicesManager: React.FC<ServicesManagerProps> = ({
       imageUrl: categoryForm.imageUrl.trim(),
       relatedProducts: [],
       relatedArticles: [],
+      pageExtras: categoryForm.pageExtras,
       createdAt: new Date().toISOString(),
     };
 
@@ -480,6 +527,7 @@ export const ServicesManager: React.FC<ServicesManagerProps> = ({
         name: categoryPayload.name,
         description: categoryPayload.description,
         imageUrl: categoryPayload.imageUrl,
+        pageExtras: categoryPayload.pageExtras,
       } : c);
     } else {
       updatedCats = [categoryPayload, ...categories];
@@ -496,25 +544,23 @@ export const ServicesManager: React.FC<ServicesManagerProps> = ({
 
     // 2. Sync to Supabase service_categories table
     try {
+      if (!session) throw new Error('Please log in again.');
       if (editingCategoryId) {
-        await supabase
-          .from('service_categories')
-          .update({
-            name: categoryPayload.name,
-            description: categoryPayload.description,
-            image_url: categoryPayload.imageUrl,
-          })
-          .eq('id', editingCategoryId);
+        await adminDb.update('service_categories', editingCategoryId, {
+          name: categoryPayload.name,
+          description: categoryPayload.description,
+          image_url: categoryPayload.imageUrl,
+          page_extras: categoryPayload.pageExtras,
+        }, session.token);
       } else {
-        await supabase
-          .from('service_categories')
-          .insert([{
-            name: categoryPayload.name,
-            description: categoryPayload.description,
-            image_url: categoryPayload.imageUrl,
-            related_products: [],
-            related_articles: [],
-          }]);
+        await adminDb.insert('service_categories', [{
+          name: categoryPayload.name,
+          description: categoryPayload.description,
+          image_url: categoryPayload.imageUrl,
+          related_products: [],
+          related_articles: [],
+          page_extras: categoryPayload.pageExtras,
+        }], session.token);
       }
     } catch (err) {
       console.warn('Could not sync category to Supabase (saved locally):', err);
@@ -535,7 +581,8 @@ export const ServicesManager: React.FC<ServicesManagerProps> = ({
       setServices(updated);
       saveStoredServices(updated);
       try {
-        await supabase.from('services').delete().eq('id', id);
+        if (!session) throw new Error('Please log in again.');
+        await adminDb.remove('services', id, session.token);
       } catch (e) {
         console.warn('Could not delete service from Supabase:', e);
       }
@@ -545,7 +592,8 @@ export const ServicesManager: React.FC<ServicesManagerProps> = ({
       setCategories(updated);
       saveStoredServiceCategories(updated);
       try {
-        await supabase.from('service_categories').delete().eq('id', id);
+        if (!session) throw new Error('Please log in again.');
+        await adminDb.remove('service_categories', id, session.token);
       } catch (e) {
         console.warn('Could not delete category from Supabase:', e);
       }
@@ -575,8 +623,9 @@ export const ServicesManager: React.FC<ServicesManagerProps> = ({
     saveStoredServiceCategories(updated);
 
     try {
+      if (!session) throw new Error('Please log in again.');
       const updateData = type === "products" ? { related_products: relations } : { related_articles: relations };
-      await supabase.from("service_categories").update(updateData).eq("id", categoryId);
+      await adminDb.update("service_categories", categoryId, updateData, session.token);
     } catch (e) {
       console.warn("Failed updating category relations in Supabase", e);
     }
@@ -1492,6 +1541,277 @@ export const ServicesManager: React.FC<ServicesManagerProps> = ({
                     />
                   </div>
                 )}
+              </div>
+
+              {/* Page Extras: CTA strip + process section shown on this
+                  category's page (components/CategoryPageTemplate.tsx). */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-4">
+                <p className="text-xs font-bold text-slate-700 uppercase flex items-center gap-1.5">
+                  <Megaphone size={13} className="text-spirit-600" /> Page Extras (CTA &amp; Process)
+                </p>
+
+                {/* CTA */}
+                <div className="space-y-2.5 border border-slate-200 bg-white rounded-lg p-3">
+                  <label className="flex items-center gap-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={categoryForm.pageExtras.cta.enabled}
+                      onChange={(e) => updateCategoryCta({ enabled: e.target.checked })}
+                      className="w-4 h-4 rounded border-slate-300 text-spirit-700 focus:ring-spirit-500"
+                    />
+                    <span className="text-xs font-bold text-slate-600">Show CTA strip</span>
+                  </label>
+                  {categoryForm.pageExtras.cta.enabled && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pl-6">
+                      <input
+                        type="text"
+                        value={categoryForm.pageExtras.cta.heading}
+                        onChange={(e) => updateCategoryCta({ heading: e.target.value })}
+                        placeholder="Eyebrow, e.g. Get a Free Consultation"
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:ring-2 focus:ring-spirit-500 outline-none"
+                      />
+                      <input
+                        type="text"
+                        value={categoryForm.pageExtras.cta.phone}
+                        onChange={(e) => updateCategoryCta({ phone: e.target.value })}
+                        placeholder="Phone number"
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:ring-2 focus:ring-spirit-500 outline-none"
+                      />
+                      <input
+                        type="text"
+                        value={categoryForm.pageExtras.cta.description}
+                        onChange={(e) => updateCategoryCta({ description: e.target.value })}
+                        placeholder="Short description"
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:ring-2 focus:ring-spirit-500 outline-none sm:col-span-2"
+                      />
+                      <input
+                        type="text"
+                        value={categoryForm.pageExtras.cta.buttonText}
+                        onChange={(e) => updateCategoryCta({ buttonText: e.target.value })}
+                        placeholder="Button text"
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:ring-2 focus:ring-spirit-500 outline-none"
+                      />
+                      <input
+                        type="text"
+                        value={categoryForm.pageExtras.cta.buttonLink}
+                        onChange={(e) => updateCategoryCta({ buttonLink: e.target.value })}
+                        placeholder="Button link, e.g. /contact"
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:ring-2 focus:ring-spirit-500 outline-none"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Process */}
+                <div className="space-y-2.5 border border-slate-200 bg-white rounded-lg p-3">
+                  <label className="flex items-center gap-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={categoryForm.pageExtras.process.enabled}
+                      onChange={(e) => updateCategoryProcess({ enabled: e.target.checked })}
+                      className="w-4 h-4 rounded border-slate-300 text-spirit-700 focus:ring-spirit-500"
+                    />
+                    <span className="text-xs font-bold text-slate-600">Show process section</span>
+                  </label>
+                  {categoryForm.pageExtras.process.enabled && (
+                    <div className="pl-6 space-y-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <input
+                          type="text"
+                          value={categoryForm.pageExtras.process.badge}
+                          onChange={(e) => updateCategoryProcess({ badge: e.target.value })}
+                          placeholder="Badge, e.g. Our Process"
+                          className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:ring-2 focus:ring-spirit-500 outline-none"
+                        />
+                        <input
+                          type="text"
+                          value={categoryForm.pageExtras.process.heading}
+                          onChange={(e) => updateCategoryProcess({ heading: e.target.value })}
+                          placeholder="Heading"
+                          className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:ring-2 focus:ring-spirit-500 outline-none"
+                        />
+                        <input
+                          type="text"
+                          value={categoryForm.pageExtras.process.subheading}
+                          onChange={(e) => updateCategoryProcess({ subheading: e.target.value })}
+                          placeholder="Subheading"
+                          className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:ring-2 focus:ring-spirit-500 outline-none"
+                        />
+                      </div>
+
+                      {categoryForm.pageExtras.process.steps.map((step, idx) => (
+                        <div key={idx} className="flex items-start gap-2 bg-slate-50 border border-slate-200 rounded-lg p-2.5">
+                          <span className="text-[11px] font-bold text-slate-400 mt-2 shrink-0">{idx + 1}.</span>
+                          <div className="flex-1 space-y-1.5">
+                            <input
+                              type="text"
+                              value={step.title}
+                              onChange={(e) => updateCategoryStep(idx, { title: e.target.value })}
+                              placeholder="Step title"
+                              className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 focus:ring-2 focus:ring-spirit-500 outline-none"
+                            />
+                            <input
+                              type="text"
+                              value={step.description}
+                              onChange={(e) => updateCategoryStep(idx, { description: e.target.value })}
+                              placeholder="Step description"
+                              className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 focus:ring-2 focus:ring-spirit-500 outline-none"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => removeCategoryStep(idx)}
+                            className="p-1.5 text-red-400 hover:text-red-700 hover:bg-red-50 rounded-lg transition shrink-0"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      ))}
+
+                      {categoryForm.pageExtras.process.steps.length < 3 && (
+                        <button
+                          type="button"
+                          onClick={addCategoryStep}
+                          className="w-full flex items-center justify-center gap-1.5 text-xs font-bold text-spirit-700 hover:text-spirit-900 py-2 rounded-lg border border-dashed border-spirit-200 hover:bg-spirit-50 transition"
+                        >
+                          <Plus size={13} /> Add Step
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Articles */}
+                <div className="space-y-2.5 border border-slate-200 bg-white rounded-lg p-3">
+                  <label className="flex items-center gap-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={categoryForm.pageExtras.articles.enabled}
+                      onChange={(e) =>
+                        setCategoryForm((f) => ({
+                          ...f,
+                          pageExtras: { ...f.pageExtras, articles: { ...f.pageExtras.articles, enabled: e.target.checked } },
+                        }))
+                      }
+                      className="w-4 h-4 rounded border-slate-300 text-spirit-700 focus:ring-spirit-500"
+                    />
+                    <span className="text-xs font-bold text-slate-600">Show articles section</span>
+                  </label>
+                  {categoryForm.pageExtras.articles.enabled && (
+                    <div className="pl-6 space-y-3">
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Articles per row</label>
+                          <select
+                            value={categoryForm.pageExtras.articles.columns}
+                            onChange={(e) =>
+                              setCategoryForm((f) => ({
+                                ...f,
+                                pageExtras: { ...f.pageExtras, articles: { ...f.pageExtras.articles, columns: Number(e.target.value) } },
+                              }))
+                            }
+                            className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white focus:ring-2 focus:ring-spirit-500 outline-none"
+                          >
+                            {[1, 2, 3, 4].map((n) => (
+                              <option key={n} value={n}>{n}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Number of rows</label>
+                          <select
+                            value={categoryForm.pageExtras.articles.rows}
+                            onChange={(e) =>
+                              setCategoryForm((f) => ({
+                                ...f,
+                                pageExtras: { ...f.pageExtras, articles: { ...f.pageExtras.articles, rows: Number(e.target.value) } },
+                              }))
+                            }
+                            className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white focus:ring-2 focus:ring-spirit-500 outline-none"
+                          >
+                            {[1, 2, 3].map((n) => (
+                              <option key={n} value={n}>{n}</option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      {editingCategoryId ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsCategoryModalOpen(false);
+                            setEditingCategoryRelationId(editingCategoryId);
+                            setCategoryRelationTab('articles');
+                          }}
+                          className="w-full flex items-center justify-center gap-1.5 text-xs font-bold text-spirit-700 hover:text-spirit-900 py-2 rounded-lg border border-dashed border-spirit-200 hover:bg-spirit-50 transition"
+                        >
+                          <Layers size={13} /> Pick Articles ({categories.find((c) => c.id === editingCategoryId)?.relatedArticles?.length || 0} selected)
+                        </button>
+                      ) : (
+                        <p className="text-[11px] text-slate-400">Save the category first, then use "Link Items" on its card to pick articles.</p>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Header Animation */}
+                <div className="space-y-2.5 border border-slate-200 bg-white rounded-lg p-3">
+                  <span className="text-xs font-bold text-slate-600 block">Header image &amp; text animation</span>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Image Transition</label>
+                      <select
+                        value={categoryForm.pageExtras.hero.imageTransition}
+                        onChange={(e) => updateCategoryHero({ imageTransition: e.target.value })}
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white focus:ring-2 focus:ring-spirit-500 outline-none"
+                      >
+                        {HERO_IMAGE_TRANSITIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>{opt.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Heading Animation</label>
+                      <select
+                        value={categoryForm.pageExtras.hero.headingAnimation}
+                        onChange={(e) => updateCategoryHero({ headingAnimation: e.target.value })}
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white focus:ring-2 focus:ring-spirit-500 outline-none"
+                      >
+                        {HERO_TEXT_ANIMATIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>{opt.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Text Animation</label>
+                      <select
+                        value={categoryForm.pageExtras.hero.textAnimation}
+                        onChange={(e) => updateCategoryHero({ textAnimation: e.target.value })}
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white focus:ring-2 focus:ring-spirit-500 outline-none"
+                      >
+                        {HERO_TEXT_ANIMATIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>{opt.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  {(categoryForm.pageExtras.hero.headingAnimation === 'typewriter' ||
+                    categoryForm.pageExtras.hero.textAnimation === 'typewriter') && (
+                    <div className="sm:w-1/3">
+                      <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Typewriter Speed</label>
+                      <select
+                        value={categoryForm.pageExtras.hero.typewriterSpeed}
+                        onChange={(e) => updateCategoryHero({ typewriterSpeed: e.target.value })}
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white focus:ring-2 focus:ring-spirit-500 outline-none"
+                      >
+                        <option value="slow">Slow</option>
+                        <option value="normal">Normal</option>
+                        <option value="fast">Fast</option>
+                      </select>
+                    </div>
+                  )}
+                </div>
               </div>
 
               {/* Modal Actions */}

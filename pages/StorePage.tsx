@@ -1,34 +1,31 @@
 import React, { useState, useEffect } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { 
-  ShoppingBag, 
-  Heart, 
-  Search, 
-  ArrowRight, 
-  Loader2, 
-  Tag, 
-  Lock, 
-  X, 
-  Star, 
-  Truck, 
-  ShieldCheck, 
-  RotateCcw, 
-  Sparkles, 
-  Flame, 
-  Disc, 
-  Package, 
-  Mail, 
-  Check, 
-  User, 
-  ChevronRight,
-  Eye,
-  SlidersHorizontal
+import { Link, useSearchParams, useNavigate } from 'react-router-dom';
+import {
+  ShoppingBag,
+  Heart,
+  Search,
+  ArrowRight,
+  Loader2,
+  Lock,
+  X,
+  Truck,
+  ShieldCheck,
+  RotateCcw,
+  Sparkles,
+  Flame,
+  Package,
+  Mail,
+  Check,
+  ChevronRight
 } from 'lucide-react';
 import { products as staticProducts, Product } from '../data/products';
-import { 
-  getStoreSettings, 
-  StoreSettings, 
-  StoreCategory, 
+import { getProductUrl } from '../lib/slug';
+import { stripHtml } from '../lib/html';
+import { formatPrice, isSaleActive } from '../lib/pricing';
+import {
+  getStoreSettings,
+  StoreSettings,
+  StoreCategory,
   defaultCategories,
   syncStoreSettingsFromServer,
   StoreSection,
@@ -36,12 +33,53 @@ import {
 } from '../data/storeSettings';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
+import { useWishlist } from '../context/WishlistContext';
 import { supabase } from '../lib/supabase';
 import { usePageSections } from '../hooks/usePageSections';
 import DynamicSection from '../components/DynamicSection';
+import FaqAccordion from '../components/FaqAccordion';
+import ProductCard from '../components/ProductCard';
+import { FaqItem, getStoredFaqs, getFaqsForStorePage } from '../data/faqsData';
 
 const StorePage: React.FC = () => {
   const { sections: pageSections } = usePageSections('/store');
+  const [faqs, setFaqs] = useState<FaqItem[]>(getStoredFaqs());
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadFaqs = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('faqs')
+          .select('*')
+          .order('order_index', { ascending: true });
+        if (cancelled || error || !data || data.length === 0) return;
+        setFaqs(
+          data.map((f: any) => ({
+            id: f.id,
+            question: f.question,
+            answer: f.answer || '',
+            showOnFaqPage: f.show_on_faq_page ?? true,
+            showOnStorePage: f.show_on_store_page ?? false,
+            productScope: f.product_scope || 'none',
+            productIds: f.product_ids || [],
+            order: f.order_index ?? 0,
+            status: f.status === 'inactive' ? 'inactive' : 'active',
+            createdAt: f.created_at,
+          })),
+        );
+      } catch (e) {
+        console.warn('Error loading FAQs for store page:', e);
+      }
+    };
+    loadFaqs();
+    const onUpdate = (e: Event) => setFaqs((e as CustomEvent<FaqItem[]>).detail || getStoredFaqs());
+    window.addEventListener('faqs-updated', onUpdate);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('faqs-updated', onUpdate);
+    };
+  }, []);
   const [storeSettings, setStoreSettings] = useState<StoreSettings>(getStoreSettings());
   const [searchParams] = useSearchParams();
   const [filter, setFilter] = useState(() => searchParams.get('category') || 'All');
@@ -54,8 +92,9 @@ const StorePage: React.FC = () => {
   }, [searchParams]);
   const [searchQuery, setSearchQuery] = useState('');
   const { addToCart, totalItems } = useCart();
-  const { purchasedProductIds } = useAuth();
-  const [wishlist, setWishlist] = useState<string[]>([]);
+  const { purchasedProductIds, isAuthenticated } = useAuth();
+  const { wishlistIds: wishlist, toggleWishlist: toggleWishlistContext } = useWishlist();
+  const navigate = useNavigate();
   const [productsList, setProductsList] = useState<Product[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedRevealProduct, setSelectedRevealProduct] = useState<Product | null>(null);
@@ -174,16 +213,44 @@ const StorePage: React.FC = () => {
           id: p.id,
           name: p.name,
           price: p.price,
+          currency: p.currency,
           image: p.image,
           category: p.category,
           description: p.description,
+          gallery: Array.isArray(p.gallery) ? p.gallery : [],
+          productType: p.product_type || undefined,
+          colors: Array.isArray(p.colors) ? p.colors : [],
+          sizes: Array.isArray(p.sizes) ? p.sizes : [],
+          materials: Array.isArray(p.materials) ? p.materials : [],
+          variants: Array.isArray(p.variants) ? p.variants : [],
           sku: p.sku,
           salePrice: p.sale_price,
           saleStart: p.sale_start,
           saleEnd: p.sale_end,
+          saleTag: p.sale_tag,
           isOutOfStock: p.is_out_of_stock,
           isBlurBeforeBuy: p.is_blur_before_buy,
-          isWrapBeforeBuy: p.is_wrap_before_buy
+          isWrapBeforeBuy: p.is_wrap_before_buy,
+          isVirtual: p.is_virtual,
+          downloadFilePath: p.download_file_path,
+          slug: p.slug,
+          content: p.content,
+          metaTitle: p.meta_title,
+          metaDescription: p.meta_description,
+          seoKeywords: p.seo_keywords,
+          searchTags: p.search_tags,
+          brand: p.brand,
+          isChoice: p.is_choice,
+          isSuperDeal: p.is_super_deal,
+          couponText: p.coupon_text,
+          rating: p.rating,
+          reviewCount: p.review_count,
+          soldCount: p.sold_count,
+          stockCount: p.stock_count,
+          tagColors: p.tag_colors || {},
+          coinsReward: p.coins_reward,
+          coinsPromoBonus: p.coins_promo_bonus,
+          coinsPromoEnd: p.coins_promo_end,
         }));
         setProductsList(mapped);
       }
@@ -204,9 +271,11 @@ const StorePage: React.FC = () => {
       e.preventDefault();
       e.stopPropagation();
     }
-    setWishlist(prev => 
-      prev.includes(id) ? prev.filter(pId => pId !== id) : [...prev, id]
-    );
+    if (!isAuthenticated) {
+      navigate('/login', { state: { from: { pathname: '/store' } } });
+      return;
+    }
+    toggleWishlistContext(id);
   };
 
   const handleAddToCart = (e: React.MouseEvent, product: Product) => {
@@ -220,16 +289,6 @@ const StorePage: React.FC = () => {
     }, 1500);
   };
 
-  const isSaleActive = (product: Product) => {
-    if (!product.salePrice) return false;
-    const now = new Date();
-    const start = product.saleStart ? new Date(product.saleStart) : null;
-    const end = product.saleEnd ? new Date(product.saleEnd) : null;
-    
-    if (start && now < start) return false;
-    if (end && now > end) return false;
-    return true;
-  };
 
   const handleNewsletterSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -267,8 +326,9 @@ const StorePage: React.FC = () => {
 
   const filteredProducts = productsList.filter(product => {
     const matchesCategory = filter === 'All' || product.category === filter;
-    const matchesSearch = product.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
-                          (product.description && product.description.toLowerCase().includes(searchQuery.toLowerCase()));
+    const matchesSearch = product.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                          (product.description && stripHtml(product.description).toLowerCase().includes(searchQuery.toLowerCase())) ||
+                          (product.searchTags && product.searchTags.toLowerCase().includes(searchQuery.toLowerCase()));
     return matchesCategory && matchesSearch;
   });
 
@@ -331,143 +391,16 @@ const StorePage: React.FC = () => {
     return list.slice(0, max);
   };
 
-  const renderProductCard = (product: Product, showRating = true, showDescription = false) => {
-    const onSale = isSaleActive(product);
-    const currentPrice = onSale ? product.salePrice : product.price;
-    const isPurchased = purchasedProductIds.includes(String(product.id));
-    const shouldBlur = product.isBlurBeforeBuy && !isPurchased;
-    const shouldWrap = product.isWrapBeforeBuy && !isPurchased;
-    const isWish = wishlist.includes(product.id);
-    const isAdded = addedProductId === product.id;
-
-    return (
-      <div
-        key={product.id}
-        className="bg-white rounded-2xl p-4 border border-slate-100 shadow-xs hover:shadow-xl hover:border-accent-300 transition-all duration-300 flex flex-col group relative"
-      >
-        {/* Top Badges */}
-        <div className="flex items-center justify-between w-full mb-2 z-10">
-          {onSale && !product.isOutOfStock ? (
-            <span className="bg-red-500 text-white text-[11px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider">
-              Sale
-            </span>
-          ) : (
-            <span className="bg-spirit-100 text-spirit-800 text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider">
-              Blessed
-            </span>
-          )}
-
-          <button
-            onClick={(e) => toggleWishlist(product.id, e)}
-            className={`p-1.5 rounded-full hover:bg-slate-50 transition-colors ${
-              isWish ? 'text-red-500' : 'text-slate-400 hover:text-red-500'
-            }`}
-            title="Save to Wishlist"
-          >
-            <Heart className={`w-4 h-4 ${isWish ? 'fill-current' : ''}`} />
-          </button>
-        </div>
-
-        {/* Product Image Area */}
-        <Link 
-          to={`/product/${product.id}`} 
-          className="block w-full h-44 sm:h-48 overflow-hidden rounded-xl bg-slate-50 mb-3 relative"
-        >
-          <img
-            src={product.image}
-            alt={product.name}
-            className={`w-full h-full object-cover group-hover:scale-108 transition-transform duration-500 
-              ${product.isOutOfStock ? 'grayscale opacity-70' : ''}
-              ${shouldBlur ? 'blur-md scale-110' : ''}
-            `}
-          />
-
-          {/* Wrap Overlay */}
-          {shouldWrap && !product.isOutOfStock && (
-            <div 
-              className="absolute inset-0 z-20 cursor-pointer pointer-events-auto"
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                setSelectedRevealProduct(product);
-              }}
-            >
-              <div className="absolute inset-0 bg-amber-950/30" />
-              <div className="absolute top-2 left-2 bg-amber-500 text-spirit-950 text-[9px] uppercase font-bold tracking-widest px-2 py-0.5 rounded shadow">
-                <Lock size={10} className="inline mr-1" /> Wrapped
-              </div>
-            </div>
-          )}
-
-          {/* Out of Stock Overlay */}
-          {product.isOutOfStock && (
-            <div className="absolute inset-0 bg-black/40 flex items-center justify-center z-20">
-              <span className="bg-red-600 text-white px-3 py-1 rounded-full font-bold uppercase text-[10px] tracking-wider shadow">
-                Sold Out
-              </span>
-            </div>
-          )}
-        </Link>
-
-        {/* Details */}
-        <div className="flex-grow flex flex-col justify-between">
-          <div>
-            <span className="text-[10px] uppercase font-bold text-accent-700 tracking-wider block mb-1">
-              {product.category}
-            </span>
-            <Link 
-              to={`/product/${product.id}`} 
-              className="font-serif font-bold text-spirit-900 hover:text-accent-600 transition-colors text-sm sm:text-base line-clamp-1 block mb-1"
-            >
-              {product.name}
-            </Link>
-            
-            {showDescription && product.description && (
-              <p className="text-[11px] text-slate-500 line-clamp-2 leading-relaxed mb-2 font-light">
-                {product.description}
-              </p>
-            )}
-
-            {showRating && (
-              <div className="flex items-center gap-1 text-amber-400 text-xs mb-3">
-                <div className="flex text-xs">★★★★★</div>
-                <span className="text-[10px] text-slate-400 font-light ml-1">(5.0)</span>
-              </div>
-            )}
-          </div>
-
-          {/* Price & Action Button */}
-          <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-            <div>
-              <span className="text-base font-bold text-spirit-900 block leading-tight">
-                {currentPrice}
-              </span>
-              {onSale && product.salePrice && (
-                <span className="text-xs text-slate-400 line-through">
-                  {product.price}
-                </span>
-              )}
-            </div>
-
-            <button
-              onClick={(e) => handleAddToCart(e, product)}
-              disabled={!!product.isOutOfStock}
-              className={`w-9 h-9 rounded-xl flex items-center justify-center transition-all shadow-xs ${
-                product.isOutOfStock 
-                  ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
-                  : isAdded 
-                    ? 'bg-accent-600 text-white' 
-                    : 'bg-spirit-50 hover:bg-spirit-900 text-spirit-900 hover:text-white'
-              }`}
-              title={product.isOutOfStock ? 'Out of stock' : 'Add to Cart'}
-            >
-              {isAdded ? <Check className="w-4 h-4" /> : <ShoppingBag className="w-4 h-4" />}
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  };
+  const renderProductCard = (product: Product, showRating = true) => (
+    <ProductCard
+      key={product.id}
+      product={product}
+      showRating={showRating}
+      onRevealWrap={setSelectedRevealProduct}
+      isWishlisted={wishlist.includes(product.id)}
+      onToggleWishlist={(id) => toggleWishlist(id)}
+    />
+  );
 
   const renderStoreSection = (section: StoreSection) => {
     const products = getSectionProducts(section);
@@ -545,12 +478,8 @@ const StorePage: React.FC = () => {
           </div>
         ) : products.length > 0 ? (
           <div className={`grid ${gridColsClass} gap-5`}>
-            {products.map((product) => 
-              renderProductCard(
-                product, 
-                section.layout?.showRating ?? true, 
-                section.layout?.showDescription ?? (isCatalogSection)
-              )
+            {products.map((product) =>
+              renderProductCard(product, section.layout?.showRating ?? true)
             )}
           </div>
         ) : (
@@ -570,8 +499,8 @@ const StorePage: React.FC = () => {
     : null) || productsList[0] || staticProducts[0];
 
   return (
-    <div className="bg-[#FAF8F5] min-h-screen pt-[70px] md:pt-[128px] pb-24 text-slate-800">
-      
+    <div className="bg-[#FAF8F5] min-h-screen pb-24 text-slate-800">
+
       {/* 1. TOP ANNOUNCEMENT BANNER */}
       {storeSettings.announcement.enabled && storeSettings.announcement.text && (
         <div className="bg-spirit-900 text-white text-xs py-2.5 px-4 text-center font-medium tracking-wide flex items-center justify-center gap-2">
@@ -620,14 +549,14 @@ const StorePage: React.FC = () => {
 
           {/* User Quick Icons */}
           <div className="flex items-center gap-2 self-end md:self-auto">
-            <button 
-              onClick={() => scrollToCatalog()} 
+            <button
+              onClick={() => navigate(isAuthenticated ? '/dashboard?tab=wishlist' : '/login', { state: { from: { pathname: '/dashboard?tab=wishlist' } } })}
               className="p-2.5 rounded-full hover:bg-slate-100 text-spirit-900 transition-colors relative"
               title="Wishlist"
             >
               <Heart className="w-5 h-5" />
               {wishlist.length > 0 && (
-                <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center">
+                <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-accent-600 text-white text-[10px] font-bold flex items-center justify-center">
                   {wishlist.length}
                 </span>
               )}
@@ -827,10 +756,10 @@ const StorePage: React.FC = () => {
                   </h3>
                   <div className="flex items-center gap-2 mt-0.5">
                     <span className="text-accent-400 font-bold text-base">
-                      {storeSettings.flashDeal?.customPrice || flashProduct.salePrice || '$65.00'}
+                      {storeSettings.flashDeal?.customPrice || formatPrice(flashProduct.salePrice, flashProduct.currency) || '$65.00'}
                     </span>
                     <span className="text-slate-400 text-xs line-through">
-                      {storeSettings.flashDeal?.customOriginalPrice || flashProduct.price}
+                      {storeSettings.flashDeal?.customOriginalPrice || formatPrice(flashProduct.price, flashProduct.currency)}
                     </span>
                   </div>
                   <button
@@ -1086,6 +1015,21 @@ const StorePage: React.FC = () => {
           </form>
         </div>
 
+        {/* 12. STORE FAQS (admin-managed, via the FAQs tab in the admin panel) */}
+        {(() => {
+          const storeFaqItems = getFaqsForStorePage(faqs).map((f) => ({
+            id: f.id,
+            question: f.question,
+            answer: f.answer,
+          }));
+          if (storeFaqItems.length === 0) return null;
+          return (
+            <div className="bg-white rounded-3xl p-6 sm:p-10 border border-slate-200">
+              <FaqAccordion items={storeFaqItems} title="Frequently Asked Questions" />
+            </div>
+          );
+        })()}
+
       </div>
 
       {/* Dynamic Sections from Elementor Builder */}
@@ -1144,7 +1088,7 @@ const StorePage: React.FC = () => {
                 Close
               </button>
               <Link
-                to={`/product/${selectedRevealProduct.id}`}
+                to={getProductUrl(selectedRevealProduct)}
                 onClick={() => setSelectedRevealProduct(null)}
                 className="flex-1 bg-spirit-900 text-white py-2 text-xs font-bold rounded-xl text-center hover:bg-accent-600 transition shadow-sm"
               >

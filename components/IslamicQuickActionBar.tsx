@@ -74,21 +74,21 @@ export const IslamicQuickActionBar: React.FC = () => {
   return (
     <div
       id="quick-services-bar"
-      className="relative z-30 max-w-6xl mx-auto px-4 sm:px-6 -translate-y-1/2 -mb-8 sm:-mb-10 md:-mb-12 pointer-events-none select-none"
+      className="absolute top-0 inset-x-0 z-30 max-w-6xl mx-auto px-4 sm:px-6 -translate-y-1/2 pointer-events-none select-none transform scale-100 sm:scale-105 lg:scale-105"
     >
-      <div className="pointer-events-auto bg-[#073630]/95 sm:bg-[#073630]/90 backdrop-blur-md border border-emerald-400/30 rounded-2xl shadow-[0_20px_50px_rgba(4,32,28,0.4)] p-2 sm:p-3 md:py-3.5 md:px-6 text-white transition-all hover:border-emerald-400/50 hover:shadow-emerald-950/50">
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3 lg:gap-0 lg:divide-x lg:divide-emerald-500/25">
+      <div className="pointer-events-auto bg-[#9e164a] border-2 border-white/40 rounded-2xl shadow-[0_20px_50px_rgba(158,22,74,0.45),0_8px_20px_rgba(0,0,0,0.15)] p-2.5 sm:p-3 md:p-3.5 text-white transition-all duration-300 hover:shadow-[0_25px_60px_rgba(158,22,74,0.6)] hover:border-white">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5 lg:gap-3.5">
           {quickActions.map(({ label, icon: Icon, path }) => (
             <button
               key={path}
               type="button"
               onClick={() => navigate(path)}
-              className="flex items-center justify-center lg:justify-start gap-3 py-2.5 px-3 md:px-4 rounded-xl hover:bg-white/10 hover:text-emerald-300 transition-all group cursor-pointer text-left active:scale-95"
+              className="flex items-center justify-center lg:justify-start gap-2.5 sm:gap-3.5 py-3 sm:py-3.5 px-3 sm:px-4 md:px-5 rounded-xl bg-white/10 hover:bg-white hover:text-[#9e164a] border border-white/20 hover:border-white transition-all duration-300 group cursor-pointer text-left active:scale-95 shadow-xs hover:shadow-md hover:-translate-y-0.5 min-w-0"
             >
-              <div className="text-white group-hover:text-emerald-300 transition-colors shrink-0 flex items-center justify-center">
-                <Icon className="w-6 h-6 sm:w-7 sm:h-7" />
+              <div className="shrink-0 flex items-center justify-center">
+                <Icon className="w-6 h-6 sm:w-7 sm:h-7 transition-transform duration-300 group-hover:scale-110 group-hover:text-[#9e164a]" />
               </div>
-              <span className="font-bold text-sm sm:text-base tracking-wide text-white group-hover:text-emerald-200 transition-colors truncate">
+              <span className="font-extrabold text-xs sm:text-sm md:text-base tracking-wide truncate group-hover:text-[#9e164a]">
                 {label}
               </span>
             </button>

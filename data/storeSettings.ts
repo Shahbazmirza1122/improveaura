@@ -196,7 +196,37 @@ export interface StoreSettings {
     title: string;
     desc: string;
   };
+  menuPages?: {
+    sidebarPosition: 'left' | 'right';
+  };
+  integrations?: TrackingIntegrations;
 }
+
+// Third-party analytics/marketing tool IDs. Leaving any field blank keeps
+// that tool disabled — components/TrackingScripts.tsx only injects a
+// script once its ID is actually set, so pasting a real ID here is what
+// switches tracking on for the live site.
+export interface TrackingIntegrations {
+  gaMeasurementId?: string; // Google Analytics 4, e.g. "G-XXXXXXXXXX"
+  gtmContainerId?: string; // Google Tag Manager, e.g. "GTM-XXXXXXX"
+  searchConsoleVerification?: string; // content value of the google-site-verification meta tag
+  bingVerificationCode?: string; // content value of the msvalidate.01 meta tag
+  clarityProjectId?: string; // Microsoft Clarity project ID
+  metaPixelId?: string; // Meta (Facebook/Instagram) Pixel ID
+  tiktokPixelId?: string; // TikTok Pixel ID
+  pinterestTagId?: string; // Pinterest Tag ID
+}
+
+export const defaultTrackingIntegrations: TrackingIntegrations = {
+  gaMeasurementId: '',
+  gtmContainerId: '',
+  searchConsoleVerification: '',
+  bingVerificationCode: '',
+  clarityProjectId: '',
+  metaPixelId: '',
+  tiktokPixelId: '',
+  pinterestTagId: '',
+};
 
 export const defaultCategories: StoreCategory[] = [
   {
@@ -386,12 +416,16 @@ export const defaultStoreSettings: StoreSettings = {
     name: 'Amina Rahman',
     role: 'Verified Seeker',
     avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?q=80&w=200&auto=format&fit=crop',
-    quote: '"The Natural Yemeni Aqeeq and Musk arrived beautifully packaged and blessed. You can immediately feel the serenity and authenticity in every item. Jaadu ki kaat is truly my trusted spiritual sanctuary!"',
+    quote: '"The Natural Yemeni Aqeeq and Musk arrived beautifully packaged and blessed. You can immediately feel the serenity and authenticity in every item. Improveaura is truly my trusted spiritual sanctuary!"',
   },
   newsletter: {
     title: 'Get Exclusive Offers & Spiritual Updates',
     desc: 'Join our newsletter and receive special blessings and discounts on sacred essentials.',
   },
+  menuPages: {
+    sidebarPosition: 'left',
+  },
+  integrations: defaultTrackingIntegrations,
 };
 
 const STORAGE_KEY = 'sacred_store_settings';
@@ -464,6 +498,8 @@ export const getStoreSettings = (): StoreSettings => {
       },
       testimonial: { ...defaultStoreSettings.testimonial, ...parsed.testimonial },
       newsletter: { ...defaultStoreSettings.newsletter, ...parsed.newsletter },
+      menuPages: { ...defaultStoreSettings.menuPages, ...parsed.menuPages },
+      integrations: { ...defaultTrackingIntegrations, ...parsed.integrations },
     };
   } catch (err) {
     console.warn('Failed to load store settings from localStorage', err);

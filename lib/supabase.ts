@@ -22,8 +22,8 @@ const getEnvVar = (key: string, viteKey: string) => {
 
 // YOUR SPECIFIC SUPABASE CONFIGURATION
 // Defaulting to the provided hardcoded values if env vars are missing or empty
-const HARDCODED_URL = 'https://jfgtkjezujobzsushhhz.supabase.co';
-const HARDCODED_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpmZ3RramV6dWpvYnpzdXNoaGh6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA0MTQ2MDIsImV4cCI6MjA5NTk5MDYwMn0.SuILcqDeJtGFoRtcERPqeYefk7gMJQ2Tb_tMBoO-mxA';
+const HARDCODED_URL = 'https://nupywytewkwmlumzmdwh.supabase.co';
+const HARDCODED_KEY = 'sb_publishable_2VjlvpUXTHn1joyieW9YMQ_epMwkrMg';
 
 const envUrl = getEnvVar('REACT_APP_SUPABASE_URL', 'VITE_SUPABASE_URL');
 const envKey = getEnvVar('REACT_APP_SUPABASE_ANON_KEY', 'VITE_SUPABASE_ANON_KEY');
@@ -48,19 +48,6 @@ export const supabase = createClient(supabaseUrl, supabaseKey, {
   global: {
     headers: { 'x-application-name': 'jaadu-ki-kaat' },
     fetch: async (url, options) => {
-      // If we are using the hardcoded fake URL, do not even attempt the network request
-      // as it will cause a hard DNS/network error that test runners flag as a failure.
-      // NOTE: status must NOT be 503/520 (postgrest-js's RETRYABLE_STATUS_CODES) or every
-      // query will silently retry 3x with 1s/2s/4s backoff (~7s) before falling back to
-      // local data, making the Services tab (and everything else) look empty/frozen.
-      if (url.toString().includes('jfgtkjezujobzsushhhz.supabase.co') || url.toString().includes('mock-supabase')) {
-        return new Response(JSON.stringify({ error: "Service Unavailable", message: "Mock offline mode" }), {
-          status: 500,
-          statusText: 'Mock Offline Mode',
-          headers: { 'Content-Type': 'application/json' }
-        });
-      }
-
       try {
         const res = await fetch(url, options);
         return res;

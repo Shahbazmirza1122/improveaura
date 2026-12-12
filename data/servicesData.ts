@@ -22,6 +22,7 @@ export interface ServiceCategoryItem {
   imageUrl: string;
   relatedProducts: string[];
   relatedArticles: string[];
+  pageExtras?: import('../lib/categoryPageExtras').CategoryPageExtras;
   createdAt?: string;
 }
 

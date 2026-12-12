@@ -128,7 +128,7 @@ const LearnToPrayPage: React.FC = () => {
   };
 
   return (
-    <div className="bg-white min-h-screen pt-[70px] md:pt-[136px] pb-20 relative overflow-hidden">
+    <div className="bg-white min-h-screen  pb-20 relative overflow-hidden">
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Header */}
         <div className="text-center mb-12 animate-fade-in pt-6">

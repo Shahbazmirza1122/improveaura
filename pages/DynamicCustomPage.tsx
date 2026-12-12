@@ -1,18 +1,31 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { usePageSections } from '../hooks/usePageSections';
-import DynamicSection from '../components/DynamicSection';
+import PageSectionsWithSpotlight from '../components/PageSectionsWithSpotlight';
 import { Loader2, ArrowLeft, Home } from 'lucide-react';
+import { applySeoMeta } from '../lib/seoMeta';
 
 export const DynamicCustomPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
   const pageTarget = slug ? `/p/${slug}` : '/';
-  
+
   // Also check without /p/ prefix in case user targeted '/slug'
   const { sections, loading } = usePageSections(pageTarget);
   const { sections: altSections } = usePageSections(`/${slug || ''}`);
 
   const activeSections = sections.length > 0 ? sections : altSections;
+  const pageData = activeSections.find((s) => s.isPage) || activeSections[0];
+
+  // SEO — pulled from this page's own Meta Title/Description/Keywords (set in
+  // Admin > Pages > edit this page > Page Settings), never rendered in the
+  // page body, only written into <head> for search engines to crawl.
+  useEffect(() => {
+    if (!pageData) return;
+    const title = pageData.config?.metaTitle?.trim() || pageData.title || 'Improveaura';
+    const description = pageData.config?.metaDescription?.trim() || undefined;
+    const keywords = pageData.config?.metaKeywords?.trim() || undefined;
+    return applySeoMeta({ title, description, keywords, canonical: window.location.href });
+  }, [pageData]);
 
   if (loading) {
     return (
@@ -45,9 +58,7 @@ export const DynamicCustomPage: React.FC = () => {
 
   return (
     <div className="w-full flex flex-col min-h-[70vh]">
-      {activeSections.map((section) => (
-        <DynamicSection key={section.id} section={section} />
-      ))}
+      <PageSectionsWithSpotlight sections={activeSections} />
     </div>
   );
 };

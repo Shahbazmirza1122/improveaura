@@ -1,5 +1,10 @@
 import React, { useState, useEffect } from "react";
-import { supabase } from "../lib/supabase";
+import { getSignedDownloadUrl } from "../lib/downloads";
+import { sendDigitalDownloadEmail } from "../services/sheetService";
+import { formatPrice } from "../lib/pricing";
+import { creditCoinsForOrderAsAdmin } from "../lib/coins";
+import { adminDb } from "../lib/adminAuth";
+import { useAdminSession } from "../context/AdminSessionContext";
 import {
   Loader2,
   Package,
@@ -11,49 +16,107 @@ import {
   Search,
   CheckCircle,
   Truck,
-  XCircle
+  XCircle,
+  Image as ImageIcon,
+  X,
+  ZoomIn
 } from "lucide-react";
 
 export const OrdersTab: React.FC = () => {
+  const session = useAdminSession();
   const [orders, setOrders] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [filterDuration, setFilterDuration] = useState<"all" | "7" | "30">("all");
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<string | null>(null);
 
   useEffect(() => {
     fetchOrders();
-  }, [filterDuration]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filterDuration, session]);
 
   const fetchOrders = async () => {
+    if (!session) return;
     setIsLoading(true);
-    let query = supabase.from("orders").select("*").order("created_at", { ascending: false });
-    
-    if (filterDuration !== "all") {
-        const date = new Date();
-        date.setDate(date.getDate() - parseInt(filterDuration));
-        query = query.gte('created_at', date.toISOString());
-    }
-
     try {
-      const { data, error } = await query;
-      if (!error && data) {
-        setOrders(data);
-      } else {
-          console.warn("Error fetching orders", error);
+      // Goes through the admin proxy (service-role key): orders' RLS only
+      // lets a customer see their own (auth.uid() = user_id), and the admin
+      // panel isn't a Supabase Auth session, so this is the only way to see
+      // every order, including guest checkouts (user_id is null).
+      const data = await adminDb.list("orders", session.token, { order: "created_at.desc" });
+      let filtered = data || [];
+      if (filterDuration !== "all") {
+        const cutoff = new Date();
+        cutoff.setDate(cutoff.getDate() - parseInt(filterDuration));
+        filtered = filtered.filter((o: any) => new Date(o.created_at) >= cutoff);
       }
-    } catch(e) {
+      setOrders(filtered);
+    } catch (e) {
       console.warn("Orders fetch failed", e);
     }
     setIsLoading(false);
   };
 
-  const updateOrderStatus = async (id: string, newStatus: string) => {
+  const updateOrderStatus = async (order: any, newStatus: string) => {
     try {
-      const { error } = await supabase.from("orders").update({ status: newStatus }).eq("id", id);
-      if (!error) {
-        setOrders(orders.map(o => o.id === id ? { ...o, status: newStatus } : o));
+      if (!session) throw new Error("Please log in again.");
+      await adminDb.update("orders", order.id, { status: newStatus }, session.token);
+      setOrders(orders.map(o => o.id === order.id ? { ...o, status: newStatus } : o));
+    } catch (e) {
+      console.warn(e);
+      return;
+    }
+
+    // Fulfill virtual/downloadable items the moment an order is confirmed as Paid
+    // (for JazzCash this is the real "payment succeeded" signal, since it's verified
+    // manually by the admin from the uploaded screenshot rather than a live webhook).
+    if (newStatus === 'Paid' && !order.digital_delivery_sent) {
+      await fulfillDigitalDelivery(order);
+    }
+
+    // Credit Noor Coins the same moment — JazzCash/Safepay orders only earn
+    // once an admin confirms payment this way, unlike card/PayPal which credit
+    // instantly at checkout (see CartPage.tsx). creditCoinsForOrder guards
+    // against crediting twice if the status is toggled back and forth.
+    if (newStatus === 'Paid' && order.user_id && session) {
+      await creditCoinsForOrderAsAdmin(order.id, order.user_id, order.items || [], session.token);
+    }
+  };
+
+  const fulfillDigitalDelivery = async (order: any) => {
+    let items: any[] = [];
+    let metaInfo: any = null;
+    try {
+      const parsedItems = typeof order.items === 'string' ? JSON.parse(order.items) : order.items;
+      if (Array.isArray(parsedItems)) {
+        items = parsedItems.filter(i => {
+          if (i && i.isMeta) { metaInfo = i; return false; }
+          return true;
+        });
       }
-    } catch (e) { console.warn(e); }
+    } catch (e) { return; }
+
+    const virtualItems = items.filter(i => i.isVirtual && i.downloadFilePath);
+    if (virtualItems.length === 0 || !metaInfo?.email) return;
+
+    try {
+      const linked = await Promise.all(
+        virtualItems.map(async (item) => ({
+          name: item.name,
+          url: await getSignedDownloadUrl(item.downloadFilePath),
+        }))
+      );
+      const validLinks = linked.filter((l): l is { name: string; url: string } => !!l.url);
+      if (validLinks.length === 0) return;
+
+      await sendDigitalDownloadEmail(metaInfo.email, metaInfo.fullName || 'Customer', order.id.slice(0, 8).toUpperCase(), validLinks);
+
+      if (!session) throw new Error("Please log in again.");
+      await adminDb.update('orders', order.id, { digital_delivery_sent: true }, session.token);
+      setOrders(prev => prev.map(o => o.id === order.id ? { ...o, digital_delivery_sent: true } : o));
+    } catch (e) {
+      console.warn('Failed to fulfill digital delivery:', e);
+    }
   };
 
   const toggleExpand = (id: string) => {
@@ -86,7 +149,7 @@ export const OrdersTab: React.FC = () => {
         <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 flex items-center justify-between">
           <div>
              <p className="text-sm text-gray-500 font-medium">Total Revenue</p>
-             <p className="text-2xl font-bold text-gray-900">${totalRevenue.toFixed(2)}</p>
+             <p className="text-2xl font-bold text-gray-900">{formatPrice(totalRevenue)}</p>
           </div>
           <div className="w-12 h-12 bg-spirit-50 text-spirit-700 rounded-full flex items-center justify-center">
             <DollarSign />
@@ -104,7 +167,7 @@ export const OrdersTab: React.FC = () => {
         <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 flex items-center justify-between">
           <div>
              <p className="text-sm text-gray-500 font-medium">Avg Order Value</p>
-             <p className="text-2xl font-bold text-gray-900">${avgOrderValue.toFixed(2)}</p>
+             <p className="text-2xl font-bold text-gray-900">{formatPrice(avgOrderValue)}</p>
           </div>
           <div className="w-12 h-12 bg-spirit-50 text-spirit-700 rounded-full flex items-center justify-center">
             <TrendingUp />
@@ -190,6 +253,7 @@ export const OrdersTab: React.FC = () => {
                                 }
                             } catch(e){}
                             const isExpanded = expandedOrderId === order.id;
+                            const orderCurrency = items.find((i: any) => !i?.isMeta)?.currency;
 
                             return (
                                 <React.Fragment key={order.id}>
@@ -200,7 +264,7 @@ export const OrdersTab: React.FC = () => {
                                             {metaInfo?.email || (order.user_id ? order.user_id.slice(0,8) + '...' : 'Guest')}
                                         </td>
                                         <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{items?.length || 0}</td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-sm font-bold text-gray-900">${parseFloat(order.total).toFixed(2)}</td>
+                                        <td className="px-6 py-4 whitespace-nowrap text-sm font-bold text-gray-900">{formatPrice(order.total, orderCurrency)}</td>
                                         <td className="px-6 py-4 whitespace-nowrap">
                                             {getStatusBadge(order.status)}
                                         </td>
@@ -224,10 +288,15 @@ export const OrdersTab: React.FC = () => {
                                                                     </div>
                                                                     <div className="flex-1">
                                                                         <p className="text-sm font-bold text-gray-900">{item.name}</p>
-                                                                        <p className="text-xs text-gray-500">Qty: {item.quantity || 1}</p>
+                                                                        <p className="text-xs text-gray-500">
+                                                                            Qty: {item.quantity || 1}
+                                                                            {item.selectedColor && ` · ${item.selectedColor.name}`}
+                                                                            {item.selectedSize && ` · Size: ${item.selectedSize}`}
+                                                                            {item.selectedMaterial && ` · ${item.selectedMaterial}`}
+                                                                        </p>
                                                                     </div>
                                                                     <div className="text-right">
-                                                                        <p className="text-sm font-bold text-gray-900">${((item.price || 0) * (item.quantity || 1)).toFixed(2)}</p>
+                                                                        <p className="text-sm font-bold text-gray-900">{formatPrice((parseFloat(item.price) || 0) * (item.quantity || 1), item.currency)}</p>
                                                                     </div>
                                                                 </div>
                                                             )) : (
@@ -246,7 +315,7 @@ export const OrdersTab: React.FC = () => {
                                                         <select
                                                             className="w-full bg-gray-50 border border-gray-200 text-gray-800 text-sm rounded-lg focus:ring-spirit-500 focus:border-spirit-500 block p-2.5 outline-none mb-6 font-medium"
                                                             value={order.status || 'Pending'}
-                                                            onChange={(e) => updateOrderStatus(order.id, e.target.value)}
+                                                            onChange={(e) => updateOrderStatus(order, e.target.value)}
                                                         >
                                                             <option value="Pending Verification">Pending Verification</option>
                                                             <option value="Paid">Paid (Processing)</option>
@@ -254,6 +323,16 @@ export const OrdersTab: React.FC = () => {
                                                             <option value="Delivered">Delivered</option>
                                                             <option value="Cancelled">Cancelled</option>
                                                         </select>
+
+                                                        {items.some((i: any) => i.isVirtual) && (
+                                                            <p className="text-[11px] font-semibold mb-6 -mt-3">
+                                                                {order.digital_delivery_sent ? (
+                                                                    <span className="text-emerald-600 flex items-center gap-1"><CheckCircle className="w-3 h-3" /> Download link emailed to customer</span>
+                                                                ) : (
+                                                                    <span className="text-amber-600">Contains digital item(s) — download link sends automatically once marked "Paid"</span>
+                                                                )}
+                                                            </p>
+                                                        )}
 
                                                         <div className="pt-4 border-t border-gray-100">
                                                             <p className="text-sm font-bold text-gray-900 mb-2">Customer Details</p>
@@ -266,6 +345,29 @@ export const OrdersTab: React.FC = () => {
                                                             ) : (
                                                                 <p className="text-xs text-gray-500 mb-4">No additional details recorded.</p>
                                                             )}
+
+                                                            {metaInfo?.paymentScreenshot && (
+                                                                <div className="mb-4">
+                                                                    <p className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5 flex items-center gap-1">
+                                                                        <ImageIcon size={12} /> Payment Screenshot
+                                                                    </p>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => setLightboxImage(metaInfo.paymentScreenshot)}
+                                                                        className="group relative block w-full rounded-lg overflow-hidden border border-gray-200 hover:border-spirit-400 transition"
+                                                                    >
+                                                                        <img
+                                                                            src={metaInfo.paymentScreenshot}
+                                                                            alt="JazzCash payment screenshot"
+                                                                            className="w-full max-h-40 object-cover"
+                                                                        />
+                                                                        <div className="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition flex items-center justify-center">
+                                                                            <ZoomIn className="w-6 h-6 text-white opacity-0 group-hover:opacity-100 transition" />
+                                                                        </div>
+                                                                    </button>
+                                                                </div>
+                                                            )}
+
                                                             <p className="text-xs text-gray-500 mb-1">Full Order ID</p>
                                                             <p className="text-xs font-mono text-gray-800 break-all bg-gray-50 p-2 rounded border border-gray-100">{order.id}</p>
                                                         </div>
@@ -282,6 +384,27 @@ export const OrdersTab: React.FC = () => {
             </div>
         )}
       </div>
+
+      {/* Payment Screenshot Lightbox */}
+      {lightboxImage && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-black/80 animate-fade-in"
+          onClick={() => setLightboxImage(null)}
+        >
+          <button
+            onClick={() => setLightboxImage(null)}
+            className="absolute top-5 right-5 text-white/70 hover:text-white transition"
+          >
+            <X size={28} />
+          </button>
+          <img
+            src={lightboxImage}
+            alt="Payment screenshot full view"
+            className="max-w-full max-h-full rounded-lg shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
     </div>
   );
 };

@@ -28,7 +28,7 @@ export async function fetchHadithSection(
   }
 
   try {
-    const res = await fetch(`${BASE_URL}/${edition}/sections/${sectionNumber}.json`);
+    const res = await fetch(`${BASE_URL}/${edition}/sections/${sectionNumber}.min.json`);
     if (!res.ok) return null;
     const data = await res.json();
 

@@ -60,7 +60,12 @@
       "productSource": {
         "type": "specific_products",
         "selectedCategories": [],
-        "selectedProductIds": ["1", "2", "3", "4"],
+        "selectedProductIds": [
+          "1",
+          "2",
+          "3",
+          "4"
+        ],
         "assignedArea": "featured"
       },
       "showViewAll": true,
@@ -88,6 +93,44 @@
       "viewAllCategory": "All"
     }
   ],
+  "productCountdowns": [
+    {
+      "id": "cd-1",
+      "productId": "1",
+      "enabled": true,
+      "title": "Natural Yemeni Aqeeq Silver Ring",
+      "tag": "⚡ Flash Blessed Deal",
+      "discountPrice": "$65.00",
+      "originalPrice": "$95.00",
+      "days": "02",
+      "hours": "14",
+      "minutes": "38",
+      "seconds": "45",
+      "theme": "amber",
+      "showOnProductPage": true,
+      "productPagePosition": "above_cta",
+      "showOnStorePage": true,
+      "urgencyText": "Hurry, limited consecrated rings remaining at this blessed discount!"
+    },
+    {
+      "id": "cd-2",
+      "productId": "2",
+      "enabled": true,
+      "title": "Pure Royal Amber & Oud Musk",
+      "tag": "🌿 Sacred Essence Sale",
+      "discountPrice": "$45.00",
+      "originalPrice": "$60.00",
+      "days": "01",
+      "hours": "08",
+      "minutes": "20",
+      "seconds": "15",
+      "theme": "emerald",
+      "showOnProductPage": true,
+      "productPagePosition": "below_price",
+      "showOnStorePage": false,
+      "urgencyText": "Only 5 pure distilled bottles left in stock for this blessing period."
+    }
+  ],
   "announcement": {
     "enabled": true,
     "text": "✨ Sacred Store Summer Blessings Sale is Live! Get Up to 50% OFF"
@@ -104,9 +147,18 @@
     "secondaryBtnText": "Explore Deals"
   },
   "trustPillars": [
-    { "title": "Free Shipping", "desc": "On orders over $50" },
-    { "title": "Authentic Sunnah", "desc": "100% Cleansed" },
-    { "title": "Secure Blessed", "desc": "Discreetly packed" }
+    {
+      "title": "Free Shipping",
+      "desc": "On orders over $50"
+    },
+    {
+      "title": "Authentic Sunnah",
+      "desc": "100% Cleansed"
+    },
+    {
+      "title": "Secure Blessed",
+      "desc": "Discreetly packed"
+    }
   ],
   "flashDeal": {
     "enabled": true,
@@ -142,10 +194,23 @@
     "name": "Amina Rahman",
     "role": "Verified Seeker",
     "avatar": "https://images.unsplash.com/photo-1544005313-94ddf0286df2?q=80&w=200&auto=format&fit=crop",
-    "quote": "\"The Natural Yemeni Aqeeq and Musk arrived beautifully packaged and blessed. You can immediately feel the serenity and authenticity in every item. Jaadu ki kaat is truly my trusted spiritual sanctuary!\""
+    "quote": "\"The Natural Yemeni Aqeeq and Musk arrived beautifully packaged and blessed. You can immediately feel the serenity and authenticity in every item. Improveaura is truly my trusted spiritual sanctuary!\""
   },
   "newsletter": {
     "title": "Get Exclusive Offers & Spiritual Updates",
     "desc": "Join our newsletter and receive special blessings and discounts on sacred essentials."
+  },
+  "menuPages": {
+    "sidebarPosition": "left"
+  },
+  "integrations": {
+    "gaMeasurementId": "G-J2W629NN1R",
+    "gtmContainerId": "GTM-PS4NRZM9",
+    "searchConsoleVerification": "",
+    "bingVerificationCode": "",
+    "clarityProjectId": "zr0ns7otsb",
+    "metaPixelId": "",
+    "tiktokPixelId": "",
+    "pinterestTagId": ""
   }
 }

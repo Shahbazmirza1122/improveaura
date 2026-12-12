@@ -19,24 +19,25 @@ import {
   Briefcase,
   FileText,
   CircleCheck,
+  CheckCircle2,
   Users,
   ChevronLeft,
   ChevronRight,
   ShoppingBag,
   Tag,
   Book,
-  Brain, 
-  ShieldAlert, 
-  Activity, 
-  Zap, 
-  HeartCrack, 
-  Wind, 
-  Mountain, 
-  Cloud, 
-  CircleX, 
-  FileSignature, 
-  Image, 
-  TriangleAlert, 
+  Brain,
+  ShieldAlert,
+  Activity,
+  Zap,
+  HeartCrack,
+  Wind,
+  Mountain,
+  Cloud,
+  CircleX,
+  FileSignature,
+  Image,
+  TriangleAlert,
   Frown,
   Award,
   Globe,
@@ -45,17 +46,30 @@ import {
 import { BlogPost } from "../types";
 import { products as staticProducts, Product } from "../data/products";
 import { submitToGoogleSheet } from "../services/sheetService";
+import { submitPrayerRequest } from "../services/prayerRequestService";
 import { supabase } from "../lib/supabase";
 import { getStoredBanners, defaultBannerConfig } from "../data/bannersData";
 import DynamicSection from "../components/DynamicSection";
+import { fetchLiveDuaCounter, incrementLiveDuaCounter } from "../services/prayCommunityService";
 import { PageSection } from "../types";
 import { usePageSections } from "../hooks/usePageSections";
-import { useCart } from "../context/CartContext";
-import { useAuth } from "../context/AuthContext";
 import { TypewriterText } from "../components/TypewriterText";
+import { CountUpNumber } from "../components/CountUpNumber";
 import { BlogSectionsRenderer } from "../components/BlogSectionsRenderer";
 import { IslamicQuickActionBar } from "../components/IslamicQuickActionBar";
+import { HomeBannerSection } from "../components/HomeBannerSection";
+import { PhoneInput, isPhoneNumberValid } from "../components/PhoneInput";
+import { CountrySelect } from "../components/CountrySelect";
+import { CitySelect } from "../components/CitySelect";
+import { DEFAULT_COUNTRY, CountryCode } from "../data/countryCodes";
+import { SiteLogo } from "../components/SiteLogo";
+import SpiritualServicesCards from "../components/SpiritualServicesCards";
 import { OurHappyClients } from "../components/OurHappyClients";
+import { ShopByCategorySection } from "../components/ShopByCategorySection";
+import ProductCard from "../components/ProductCard";
+import { getProductUrl } from "../lib/slug";
+import { useAuth } from "../context/AuthContext";
+import { useWishlist } from "../context/WishlistContext";
 
 // Dummy Data for Fallback
 const dummyBlogPosts: BlogPost[] = [
@@ -102,7 +116,7 @@ const dummyBlogPosts: BlogPost[] = [
     excerpt:
       "Explore the ancient concept of the 'evil eye' (Nazar) and discover practical spiritual remedies and daily practices.",
     content: "",
-    author: "Jaadu ki kaat",
+    author: "Improveaura",
     date: "July 08, 2024",
     imageUrl:
       "https://images.unsplash.com/photo-1559819225-3b2a578358ab?q=80&w=800&auto=format&fit=crop",
@@ -130,14 +144,13 @@ const Home: React.FC = () => {
   const [productsList, setProductsList] = useState<Product[]>([]);
   const [productsLoading, setProductsLoading] = useState(true);
   const [selectedWrapProduct, setSelectedWrapProduct] = useState<Product | null>(null);
-  const { purchasedProductIds } = useAuth();
   const [bannerSlides, setBannerSlides] = useState<any[]>([]);
   const { sections: pageSections } = usePageSections("/");
   const location = useLocation();
   const navigate = useNavigate();
   const productScrollRef = useRef<HTMLDivElement>(null);
-  const { addToCart } = useCart();
-  const [wishlist, setWishlist] = useState<string[]>([]);
+  const { isAuthenticated } = useAuth();
+  const { wishlistIds: wishlist, toggleWishlist: toggleWishlistContext } = useWishlist();
 
   // Handle scroll to hash on mount or hash change
   useEffect(() => {
@@ -159,7 +172,7 @@ const Home: React.FC = () => {
     const fetchBlogs = async () => {
       try {
         const [postsRes, sectionsRes] = await Promise.all([
-           supabase
+          supabase
             .from("posts")
             .select("*")
             .eq("status", "published")
@@ -168,7 +181,7 @@ const Home: React.FC = () => {
             .neq("category", "_banner_")
             .neq("category", "_blog_section_")
             .order("created_at", { ascending: false }),
-           supabase.from('posts').select('*').eq('category', '_blog_section_').order('created_at', { ascending: true })
+          supabase.from('posts').select('*').eq('category', '_blog_section_').order('created_at', { ascending: true })
         ]);
 
         if (postsRes.error || !postsRes.data || postsRes.data.length === 0) {
@@ -177,41 +190,41 @@ const Home: React.FC = () => {
           setBlogPosts(dummyBlogPosts);
         } else {
           const allFormattedPosts = postsRes.data.map((p: any) => ({
-              ...p,
-              imageUrl: p.image_url || p.imageUrl,
-              relatedIds: p.related_ids || p.relatedIds,
+            ...p,
+            imageUrl: p.image_url || p.imageUrl,
+            relatedIds: p.related_ids || p.relatedIds,
           }));
-          
+
           setAllPosts(allFormattedPosts);
 
           const filteredForHome = allFormattedPosts.filter((p: any) => {
-              try {
-                  if (p.relatedIds) {
-                     const idData = Array.isArray(p.relatedIds) ? p.relatedIds[0] : p.relatedIds;
-                     if (idData && typeof idData === 'string') {
-                         const config = JSON.parse(idData);
-                         if (config.displayPage && config.displayPage !== 'all' && config.displayPage !== 'home') {
-                             return false; // it belongs to another page specifically
-                         }
-                     }
+            try {
+              if (p.relatedIds) {
+                const idData = Array.isArray(p.relatedIds) ? p.relatedIds[0] : p.relatedIds;
+                if (idData && typeof idData === 'string') {
+                  const config = JSON.parse(idData);
+                  if (config.displayPage && config.displayPage !== 'all' && config.displayPage !== 'home') {
+                    return false; // it belongs to another page specifically
                   }
-              } catch(e) {}
-              return true;
+                }
+              }
+            } catch (e) { }
+            return true;
           });
-          
+
           setBlogPosts(filteredForHome);
         }
 
         if (sectionsRes.data) {
-             const allSections = sectionsRes.data.map(s => {
-                 let config: any = {};
-                 try { config = JSON.parse(s.content) } catch(e) {}
-                 return { id: s.id, title: s.title, subtitle: s.excerpt, config };
-             });
-             setBlogSections(allSections.filter(s => {
-                 const pages = s.config.displayPages || (s.config.displayPage ? [s.config.displayPage] : ['all']);
-                 return pages.includes('home') || pages.includes('all');
-             }));
+          const allSections = sectionsRes.data.map(s => {
+            let config: any = {};
+            try { config = JSON.parse(s.content) } catch (e) { }
+            return { id: s.id, title: s.title, subtitle: s.excerpt, config };
+          });
+          setBlogSections(allSections.filter(s => {
+            const pages = s.config.displayPages || (s.config.displayPage ? [s.config.displayPage] : ['all']);
+            return pages.includes('home') || pages.includes('all');
+          }));
         }
 
       } catch (err) {
@@ -238,16 +251,41 @@ const Home: React.FC = () => {
             id: p.id,
             name: p.name,
             price: p.price,
+            currency: p.currency,
             image: p.image,
             category: p.category,
             description: p.description,
+            gallery: Array.isArray(p.gallery) ? p.gallery : [],
+            colors: Array.isArray(p.colors) ? p.colors : [],
+            sizes: Array.isArray(p.sizes) ? p.sizes : [],
             sku: p.sku,
             salePrice: p.sale_price,
             saleStart: p.sale_start,
             saleEnd: p.sale_end,
+            saleTag: p.sale_tag,
             isOutOfStock: p.is_out_of_stock,
             isBlurBeforeBuy: p.is_blur_before_buy,
             isWrapBeforeBuy: p.is_wrap_before_buy,
+            isVirtual: p.is_virtual,
+            downloadFilePath: p.download_file_path,
+            slug: p.slug,
+            content: p.content,
+            metaTitle: p.meta_title,
+            metaDescription: p.meta_description,
+            seoKeywords: p.seo_keywords,
+            searchTags: p.search_tags,
+            brand: p.brand,
+            isChoice: p.is_choice,
+            isSuperDeal: p.is_super_deal,
+            couponText: p.coupon_text,
+            rating: p.rating,
+            reviewCount: p.review_count,
+            soldCount: p.sold_count,
+            stockCount: p.stock_count,
+            tagColors: p.tag_colors || {},
+            coinsReward: p.coins_reward,
+            coinsPromoBonus: p.coins_promo_bonus,
+            coinsPromoEnd: p.coins_promo_end,
           }));
           setProductsList(mapped);
         }
@@ -268,22 +306,22 @@ const Home: React.FC = () => {
           .order("created_at", { ascending: true });
 
         if (!error && data && data.length > 0) {
-             const mappedBanners = data.map((p: any) => {
-              let config = { ...defaultBannerConfig };
-              try {
-                if(p.content) config = { ...config, ...JSON.parse(p.content) };
-              } catch(e) {}
-              return {
-                 id: p.id,
-                 title: p.title,
-                 subtitle: p.excerpt || "",
-                 image: p.image_url || p.imageUrl,
-                 cta: p.author || "Explore",
-                 linkTarget: p.date || "#services",
-                 config
-              }
-           });
-           setBannerSlides(mappedBanners);
+          const mappedBanners = data.map((p: any) => {
+            let config = { ...defaultBannerConfig };
+            try {
+              if (p.content) config = { ...config, ...JSON.parse(p.content) };
+            } catch (e) { }
+            return {
+              id: p.id,
+              title: p.title,
+              subtitle: p.excerpt || "",
+              image: p.image_url || p.imageUrl,
+              cta: p.author || "Explore",
+              linkTarget: p.date || "#services",
+              config
+            }
+          });
+          setBannerSlides(mappedBanners);
         } else {
           const local = getStoredBanners();
           setBannerSlides(local.map((b) => ({
@@ -327,18 +365,12 @@ const Home: React.FC = () => {
     };
   }, []);
 
-  // Donation State
-  const [donationAmount, setDonationAmount] = useState<string>("5");
-  const [customDonation, setCustomDonation] = useState<string>("");
-  const [isDonationModalOpen, setIsDonationModalOpen] = useState(false);
-  const [isProcessing, setIsProcessing] = useState(false);
+  // Live Dua Counter State
+  const [liveDuaCount, setLiveDuaCount] = useState<number>(0);
 
-  // Payment Form State
-  const [cardName, setCardName] = useState("");
-  const [cardNumber, setCardNumber] = useState("");
-  const [cardExpiry, setCardExpiry] = useState("");
-  const [cardCvc, setCardCvc] = useState("");
-  const [cardBrand, setCardBrand] = useState<string>("unknown");
+  useEffect(() => {
+    fetchLiveDuaCounter().then((c) => setLiveDuaCount(c));
+  }, []);
 
   // Consultation Form State
   const [isConsultModalOpen, setIsConsultModalOpen] = useState(false);
@@ -350,9 +382,11 @@ const Home: React.FC = () => {
   const [consultMotherName, setConsultMotherName] = useState("");
   const [consultDob, setConsultDob] = useState("");
   const [consultPhone, setConsultPhone] = useState("");
+  const [consultPhoneCountry, setConsultPhoneCountry] = useState<CountryCode>(DEFAULT_COUNTRY);
+  const [consultPhoneError, setConsultPhoneError] = useState("");
   const [consultEmail, setConsultEmail] = useState("");
   const [consultCity, setConsultCity] = useState("");
-  const [consultCountry, setConsultCountry] = useState("");
+  const [consultCountryObj, setConsultCountryObj] = useState<CountryCode | null>(null);
   const [consultPurpose, setConsultPurpose] = useState("");
   const [consultMessage, setConsultMessage] = useState("");
   const [isConsultSubmitting, setIsConsultSubmitting] = useState(false);
@@ -365,8 +399,10 @@ const Home: React.FC = () => {
   const [istikharaDob, setIstikharaDob] = useState("");
   const [istikharaEmail, setIstikharaEmail] = useState("");
   const [istikharaPhone, setIstikharaPhone] = useState("");
+  const [istikharaPhoneCountry, setIstikharaPhoneCountry] = useState<CountryCode>(DEFAULT_COUNTRY);
+  const [istikharaPhoneError, setIstikharaPhoneError] = useState("");
   const [istikharaCity, setIstikharaCity] = useState("");
-  const [istikharaCountry, setIstikharaCountry] = useState("");
+  const [istikharaCountryObj, setIstikharaCountryObj] = useState<CountryCode | null>(null);
   const [istikharaPurpose, setIstikharaPurpose] = useState("");
   const [istikharaMessage, setIstikharaMessage] = useState("");
 
@@ -377,35 +413,56 @@ const Home: React.FC = () => {
   const [ismeAzamDob, setIsmeAzamDob] = useState("");
   const [ismeAzamEmail, setIsmeAzamEmail] = useState("");
   const [ismeAzamPhone, setIsmeAzamPhone] = useState("");
+  const [ismeAzamPhoneCountry, setIsmeAzamPhoneCountry] = useState<CountryCode>(DEFAULT_COUNTRY);
+  const [ismeAzamPhoneError, setIsmeAzamPhoneError] = useState("");
   const [ismeAzamCity, setIsmeAzamCity] = useState("");
-  const [ismeAzamCountry, setIsmeAzamCountry] = useState("");
+  const [ismeAzamCountryObj, setIsmeAzamCountryObj] = useState<CountryCode | null>(null);
   const [ismeAzamPurpose, setIsmeAzamPurpose] = useState("");
   const [ismeAzamMessage, setIsmeAzamMessage] = useState("");
 
   // Prayer Request Form State
   const [isPrayerRequestModalOpen, setIsPrayerRequestModalOpen] =
     useState(false);
+  // 'self' = "Pray For Me", 'deceased' = "Pray For My Deceased" — the two
+  // radio choices that drive which fields below are required/shown.
+  const [prayerRequestType, setPrayerRequestType] = useState<
+    "self" | "deceased"
+  >("self");
   const [prayerRequestName, setPrayerRequestName] = useState("");
   const [prayerRequestMotherName, setPrayerRequestMotherName] = useState("");
   const [prayerRequestDob, setPrayerRequestDob] = useState("");
   const [prayerRequestEmail, setPrayerRequestEmail] = useState("");
   const [prayerRequestPhone, setPrayerRequestPhone] = useState("");
+  const [prayerRequestPhoneCountry, setPrayerRequestPhoneCountry] = useState<CountryCode>(DEFAULT_COUNTRY);
+  const [prayerRequestPhoneError, setPrayerRequestPhoneError] = useState("");
   const [prayerRequestCity, setPrayerRequestCity] = useState("");
-  const [prayerRequestCountry, setPrayerRequestCountry] = useState("");
-  const [prayerRequestRecitation, setPrayerRequestRecitation] = useState("");
-  const [prayerRequestRecitationCount, setPrayerRequestRecitationCount] =
-    useState("");
+  const [prayerRequestCountryObj, setPrayerRequestCountryObj] = useState<CountryCode | null>(null);
   const [prayerRequestPurpose, setPrayerRequestPurpose] = useState("");
-  const [prayerRequestMessage, setPrayerRequestMessage] = useState("");
+  const [prayerRequestDeceasedName, setPrayerRequestDeceasedName] =
+    useState("");
+  const [prayerRequestDeceasedParentName, setPrayerRequestDeceasedParentName] =
+    useState("");
 
   // General Contact Form State
   const [isContactModalOpen, setIsContactModalOpen] = useState(false);
   const [contactName, setContactName] = useState("");
   const [contactEmail, setContactEmail] = useState("");
   const [contactPhone, setContactPhone] = useState("");
+  const [contactPhoneCountry, setContactPhoneCountry] = useState<CountryCode>(DEFAULT_COUNTRY);
+  const [contactPhoneError, setContactPhoneError] = useState("");
   const [contactMessage, setContactMessage] = useState("");
 
-  const slides: any[] = [];
+  const slides: any[] = [
+    {
+      id: "default-hero",
+      title: "Join our Friday Collective Prayer",
+      subtitle: "We are joining with all of you in our collective prayer session on Friday.",
+      image: "/hero-banner.jpg",
+      cta: "Explore Services",
+      linkTarget: "#services",
+      config: defaultBannerConfig,
+    },
+  ];
 
   const servicesList = [
     { title: "Dua", icon: Moon, description: "Personalized supplications to connect with the Divine and seek fulfillment of your deepest needs." },
@@ -454,93 +511,11 @@ const Home: React.FC = () => {
   };
 
   const toggleWishlist = (id: string) => {
-    setWishlist((prev) =>
-      prev.includes(id) ? prev.filter((pId) => pId !== id) : [...prev, id],
-    );
-  };
-
-  const handleAddToCart = (e: React.MouseEvent, product: Product) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (product.isOutOfStock) return;
-    addToCart(product);
-    console.warn(`${product.name} added to cart!`);
-  };
-
-  const isSaleActive = (product: Product) => {
-    if (!product.salePrice) return false;
-    const now = new Date();
-    const start = product.saleStart ? new Date(product.saleStart) : null;
-    const end = product.saleEnd ? new Date(product.saleEnd) : null;
-
-    if (start && now < start) return false;
-    if (end && now > end) return false;
-    return true;
-  };
-
-  // Donation Handlers
-  const handleAmountClick = (amount: string) => {
-    setDonationAmount(amount);
-    setCustomDonation("");
-  };
-
-  const handleCustomAmountChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setCustomDonation(e.target.value);
-    setDonationAmount("");
-  };
-
-  const handleDonateClick = () => {
-    const finalAmount = customDonation || donationAmount;
-    if (!finalAmount || parseFloat(finalAmount) <= 0) {
-      console.warn("Please select a valid donation amount.");
+    if (!isAuthenticated) {
+      navigate("/login", { state: { from: { pathname: "/" } } });
       return;
     }
-    setIsDonationModalOpen(true);
-  };
-
-  // Card Detection Logic
-  const detectCardType = (number: string) => {
-    const cleanNumber = number.replace(/\D/g, "");
-    if (cleanNumber.match(/^4/)) return "visa";
-    if (cleanNumber.match(/^5[1-5]/) || cleanNumber.match(/^2[2-7]/))
-      return "mastercard";
-    if (cleanNumber.match(/^3[47]/)) return "amex";
-    if (cleanNumber.match(/^6(?:011|5)/)) return "discover";
-    if (cleanNumber.match(/^62/)) return "unionpay";
-    return "unknown";
-  };
-
-  const handleCardNumberChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = e.target.value.replace(/[^0-9\s]/g, "");
-    setCardNumber(val);
-    setCardBrand(detectCardType(val));
-  };
-
-  const handleProcessPayment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsProcessing(true);
-
-    const donationData = {
-      "Full Name": cardName,
-      "Requesting Service": "Donation",
-      Message: `Donation Amount: $${customDonation || donationAmount}, Card Brand: ${cardBrand}`,
-    };
-
-    // Send to "Donations" sheet
-    await submitToGoogleSheet("Donations", donationData);
-
-    setTimeout(() => {
-      setIsProcessing(false);
-      setIsDonationModalOpen(false);
-      console.warn(
-        `Thank you! Your donation of $${customDonation || donationAmount} has been received.`,
-      );
-      setCardName("");
-      setCardNumber("");
-      setCardExpiry("");
-      setCardCvc("");
-      setCardBrand("unknown");
-    }, 1000);
+    toggleWishlistContext(id);
   };
 
   // Consultation Handlers
@@ -551,6 +526,14 @@ const Home: React.FC = () => {
 
   const handleConsultSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (!isPhoneNumberValid(consultPhoneCountry, consultPhone)) {
+      const expected = consultPhoneCountry.lengths.join(" or ");
+      setConsultPhoneError(`Enter a valid ${expected}-digit number for ${consultPhoneCountry.name}.`);
+      return;
+    }
+    setConsultPhoneError("");
+
     setIsConsultSubmitting(true);
 
     // Explicit mapping to Google Sheet columns
@@ -558,10 +541,10 @@ const Home: React.FC = () => {
       "Full Name": consultName,
       "Mother's Name": consultMotherName,
       "Date of Birth": consultDob,
-      "Phone Number": consultPhone,
+      "Phone Number": `+${consultPhoneCountry.dialCode}${consultPhone}`,
       "Email Address": consultEmail,
       City: consultCity,
-      Country: consultCountry,
+      Country: consultCountryObj?.name || "",
       Purpose: consultPurpose,
       "Requesting Service": consultService,
       Message: consultMessage,
@@ -583,9 +566,11 @@ const Home: React.FC = () => {
     setConsultMotherName("");
     setConsultDob("");
     setConsultPhone("");
+    setConsultPhoneCountry(DEFAULT_COUNTRY);
+    setConsultPhoneError("");
     setConsultEmail("");
     setConsultCity("");
-    setConsultCountry("");
+    setConsultCountryObj(null);
     setConsultPurpose("");
     setConsultMessage("");
   };
@@ -593,16 +578,24 @@ const Home: React.FC = () => {
   // Istikhara Handler
   const handleIstikharaSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (!isPhoneNumberValid(istikharaPhoneCountry, istikharaPhone)) {
+      const expected = istikharaPhoneCountry.lengths.join(" or ");
+      setIstikharaPhoneError(`Enter a valid ${expected}-digit number for ${istikharaPhoneCountry.name}.`);
+      return;
+    }
+    setIstikharaPhoneError("");
+
     setIsConsultSubmitting(true);
 
     await submitToGoogleSheet("Istikhara", {
       "Full Name": istikharaName,
       "Mother's Name": istikharaMotherName,
       "Date of Birth": istikharaDob,
-      "Phone Number": istikharaPhone,
+      "Phone Number": `+${istikharaPhoneCountry.dialCode}${istikharaPhone}`,
       "Email Address": istikharaEmail,
       City: istikharaCity,
-      Country: istikharaCountry,
+      Country: istikharaCountryObj?.name || "",
       Purpose: istikharaPurpose,
       Message: istikharaMessage,
     });
@@ -616,8 +609,10 @@ const Home: React.FC = () => {
     setIstikharaDob("");
     setIstikharaEmail("");
     setIstikharaPhone("");
+    setIstikharaPhoneCountry(DEFAULT_COUNTRY);
+    setIstikharaPhoneError("");
     setIstikharaCity("");
-    setIstikharaCountry("");
+    setIstikharaCountryObj(null);
     setIstikharaPurpose("");
     setIstikharaMessage("");
   };
@@ -625,16 +620,24 @@ const Home: React.FC = () => {
   // Ism-e-Azam Handler
   const handleIsmeAzamSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (!isPhoneNumberValid(ismeAzamPhoneCountry, ismeAzamPhone)) {
+      const expected = ismeAzamPhoneCountry.lengths.join(" or ");
+      setIsmeAzamPhoneError(`Enter a valid ${expected}-digit number for ${ismeAzamPhoneCountry.name}.`);
+      return;
+    }
+    setIsmeAzamPhoneError("");
+
     setIsConsultSubmitting(true);
 
     await submitToGoogleSheet("IsmeAzam", {
       "Full Name": ismeAzamName,
       "Mother's Name": ismeAzamMotherName,
       "Date of Birth": ismeAzamDob,
-      "Phone Number": ismeAzamPhone,
+      "Phone Number": `+${ismeAzamPhoneCountry.dialCode}${ismeAzamPhone}`,
       "Email Address": ismeAzamEmail,
       City: ismeAzamCity,
-      Country: ismeAzamCountry,
+      Country: ismeAzamCountryObj?.name || "",
       Purpose: ismeAzamPurpose,
       Message: ismeAzamMessage,
     });
@@ -648,61 +651,128 @@ const Home: React.FC = () => {
     setIsmeAzamDob("");
     setIsmeAzamEmail("");
     setIsmeAzamPhone("");
+    setIsmeAzamPhoneCountry(DEFAULT_COUNTRY);
+    setIsmeAzamPhoneError("");
     setIsmeAzamCity("");
-    setIsmeAzamCountry("");
+    setIsmeAzamCountryObj(null);
     setIsmeAzamPurpose("");
     setIsmeAzamMessage("");
+  };
+
+  // Opens the Prayer Request modal with the given radio choice pre-selected
+  const openPrayerRequestModal = (type: "self" | "deceased") => {
+    setPrayerRequestType(type);
+    setIsPrayerRequestModalOpen(true);
   };
 
   // Prayer Request Handler
   const handlePrayerRequestSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (!isPhoneNumberValid(prayerRequestPhoneCountry, prayerRequestPhone)) {
+      const expected = prayerRequestPhoneCountry.lengths.join(" or ");
+      setPrayerRequestPhoneError(`Enter a valid ${expected}-digit number for ${prayerRequestPhoneCountry.name}.`);
+      return;
+    }
+    setPrayerRequestPhoneError("");
+
     setIsConsultSubmitting(true);
 
-    const payload = {
-      "Full Name": prayerRequestName,
-      "Mother's Name": prayerRequestMotherName,
-      "Date of Birth": prayerRequestDob,
-      "Phone Number": prayerRequestPhone,
-      "Email Address": prayerRequestEmail,
-      City: prayerRequestCity,
-      Country: prayerRequestCountry,
-      "What You Have Recited": prayerRequestRecitation, // Correct key for Sheet
-      "How Many Times": prayerRequestRecitationCount, // Correct key for Sheet
-      Purpose: prayerRequestPurpose,
-      Message: prayerRequestMessage,
-      "Requesting Service": "Prayer Request",
-    };
+    const isDeceased = prayerRequestType === "deceased";
+    const formattedPhone = `+${prayerRequestPhoneCountry.dialCode}${prayerRequestPhone}`;
+    const countryName = prayerRequestCountryObj?.name || "";
+
+    const payload = isDeceased
+      ? {
+          "Request Type": "Pray For My Deceased",
+          "Full Name": prayerRequestName,
+          "Mother's Name": prayerRequestMotherName,
+          "WhatsApp Number": formattedPhone,
+          "Email Address": prayerRequestEmail,
+          City: prayerRequestCity,
+          Country: countryName,
+          "Marhoom/Marhooma Name": prayerRequestDeceasedName,
+          "Their Mother/Father's Name": prayerRequestDeceasedParentName,
+          "Requesting Service": "Prayer Request",
+        }
+      : {
+          "Request Type": "Pray For Me",
+          "Full Name": prayerRequestName,
+          "Mother's Name": prayerRequestMotherName,
+          "Date of Birth": prayerRequestDob,
+          "WhatsApp Number": formattedPhone,
+          "Email Address": prayerRequestEmail,
+          City: prayerRequestCity,
+          Country: countryName,
+          Purpose: prayerRequestPurpose,
+          "Requesting Service": "Prayer Request",
+        };
 
     // Send to "Prayer Requests" sheet
     await submitToGoogleSheet("Prayer Requests", payload);
+
+    // Save as a structured record so Admin > Prayer Requests can review it
+    try {
+      await submitPrayerRequest({
+        type: prayerRequestType,
+        fullName: prayerRequestName,
+        motherName: prayerRequestMotherName,
+        dob: isDeceased ? "" : prayerRequestDob,
+        purpose: isDeceased ? "" : prayerRequestPurpose,
+        deceasedName: isDeceased ? prayerRequestDeceasedName : "",
+        deceasedParentName: isDeceased ? prayerRequestDeceasedParentName : "",
+        whatsapp: formattedPhone,
+        email: prayerRequestEmail,
+        city: prayerRequestCity,
+        country: countryName,
+      });
+    } catch (err) {
+      console.warn("Prayer request admin-record notice:", err);
+    }
+
+    try {
+      const newCount = await incrementLiveDuaCounter();
+      setLiveDuaCount(newCount);
+    } catch (err) {
+      console.debug("Live counter increment notice:", err);
+    }
 
     setIsConsultSubmitting(false);
     setIsPrayerRequestModalOpen(false);
     setIsSuccessModalOpen(true);
 
+    setPrayerRequestType("self");
     setPrayerRequestName("");
     setPrayerRequestMotherName("");
     setPrayerRequestDob("");
     setPrayerRequestEmail("");
     setPrayerRequestPhone("");
+    setPrayerRequestPhoneCountry(DEFAULT_COUNTRY);
+    setPrayerRequestPhoneError("");
     setPrayerRequestCity("");
-    setPrayerRequestCountry("");
-    setPrayerRequestRecitation("");
-    setPrayerRequestRecitationCount("");
+    setPrayerRequestCountryObj(null);
     setPrayerRequestPurpose("");
-    setPrayerRequestMessage("");
+    setPrayerRequestDeceasedName("");
+    setPrayerRequestDeceasedParentName("");
   };
 
   // General Contact Handler
   const handleContactSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (!isPhoneNumberValid(contactPhoneCountry, contactPhone)) {
+      const expected = contactPhoneCountry.lengths.join(" or ");
+      setContactPhoneError(`Enter a valid ${expected}-digit number for ${contactPhoneCountry.name}.`);
+      return;
+    }
+    setContactPhoneError("");
+
     setIsConsultSubmitting(true);
 
     await submitToGoogleSheet("Contact", {
       "Full Name": contactName,
       "Email Address": contactEmail,
-      "Phone Number": contactPhone,
+      "Phone Number": `+${contactPhoneCountry.dialCode}${contactPhone}`,
       "Requesting Service": "General Contact",
       Message: contactMessage,
     });
@@ -714,56 +784,9 @@ const Home: React.FC = () => {
     setContactName("");
     setContactEmail("");
     setContactPhone("");
+    setContactPhoneCountry(DEFAULT_COUNTRY);
+    setContactPhoneError("");
     setContactMessage("");
-  };
-
-  const getCardIcon = () => {
-    switch (cardBrand) {
-      case "visa":
-        return (
-          <img
-            src="https://upload.wikimedia.org/wikipedia/commons/5/5e/Visa_Inc._logo.svg"
-            alt="Visa"
-            className="w-8 h-5 object-contain"
-          />
-        );
-      case "mastercard":
-        return (
-          <img
-            src="https://upload.wikimedia.org/wikipedia/commons/2/2a/Mastercard-logo.svg"
-            alt="Mastercard"
-            className="w-8 h-5 object-contain"
-          />
-        );
-      case "amex":
-        return (
-          <img
-            src="https://upload.wikimedia.org/wikipedia/commons/3/30/American_Express_logo.svg"
-            alt="Amex"
-            className="w-8 h-5 object-contain"
-          />
-        );
-      case "discover":
-        return (
-          <img
-            src="https://upload.wikimedia.org/wikipedia/commons/5/57/Discover_Card_logo.svg"
-            alt="Discover"
-            className="w-8 h-5 object-contain"
-          />
-        );
-      case "unionpay":
-        return (
-          <img
-            src="https://upload.wikimedia.org/wikipedia/commons/1/1b/UnionPay_logo.svg"
-            alt="UnionPay"
-            className="w-8 h-5 object-contain"
-          />
-        );
-      default:
-        return (
-          <CreditCard className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 w-5 h-5" />
-        );
-    }
   };
 
   const activeSlides = bannerSlides.length > 0 ? bannerSlides : slides;
@@ -773,459 +796,451 @@ const Home: React.FC = () => {
       {/* Hero Section */}
       <section
         id="top"
-        className="relative h-[70vh] md:h-screen overflow-hidden bg-spirit-900"
+        style={{ backgroundColor: '#000000' }}
+        className="relative bg-black overflow-hidden text-white pt-2 sm:pt-3 pb-10 sm:pb-14 md:pb-16 min-h-[330px]"
       >
         {activeSlides.map((slide, index) => {
           const config = slide.config || {
-             imageTransition: 'zoom',
-             overlayHeight: '100%',
-             overlayWidth: '100%',
-             overlayPosition: 'bottom',
-             overlayColor: '#073630',
-             overlayOpacity: '0.6',
-             headingAnimation: 'fade-in-up',
-             textAnimation: 'fade-in-up'
+            imageTransition: 'zoom',
+            overlayHeight: '100%',
+            overlayWidth: '100%',
+            overlayPosition: 'bottom',
+            overlayColor: '#073630',
+            overlayOpacity: '0.6',
+            headingAnimation: 'fade-in-up',
+            textAnimation: 'fade-in-up'
           };
-          
+
           let imgAnimClass = "scale-100";
-          if(index === currentSlide) {
-             if(config.imageTransition === 'zoom') imgAnimClass = "scale-110";
-             else if(config.imageTransition === 'fade') imgAnimClass = "scale-100 opacity-100";
-             else if(config.imageTransition === 'slide-left') imgAnimClass = "translate-x-[-5%] scale-105";
-             else if(config.imageTransition === 'slide-right') imgAnimClass = "translate-x-[5%] scale-105";
-             else if(config.imageTransition === 'pan-up') imgAnimClass = "translate-y-[-5%] scale-105";
-             else if(config.imageTransition === 'pan-down') imgAnimClass = "translate-y-[5%] scale-105";
-             else imgAnimClass = "scale-100";
+          if (index === currentSlide) {
+            if (config.imageTransition === 'zoom') imgAnimClass = "scale-100";
+            else if (config.imageTransition === 'fade') imgAnimClass = "scale-100 opacity-100";
+            else if (config.imageTransition === 'slide-left') imgAnimClass = "scale-100";
+            else if (config.imageTransition === 'slide-right') imgAnimClass = "scale-100";
+            else if (config.imageTransition === 'pan-up') imgAnimClass = "scale-100";
+            else if (config.imageTransition === 'pan-down') imgAnimClass = "scale-100";
+            else imgAnimClass = "scale-100";
           }
-          
+
           let headingAnimClass = "opacity-0";
           let isHeadingTypewriter = false;
           let isHeadingInfinite = false;
-          if(index === currentSlide) {
-             if(config.headingAnimation === 'none') {
-                headingAnimClass = "opacity-100";
-             } else if(config.headingAnimation === 'typewriter' || config.headingAnimation === 'typing-infinite') {
-                isHeadingTypewriter = true;
-                isHeadingInfinite = config.headingAnimation === 'typing-infinite';
-                headingAnimClass = "opacity-100";
-             } else {
-                headingAnimClass = `animate-${config.headingAnimation}`;
-             }
+          if (index === currentSlide) {
+            if (config.headingAnimation === 'none') {
+              headingAnimClass = "opacity-100";
+            } else if (config.headingAnimation === 'typewriter' || config.headingAnimation === 'typing-infinite') {
+              isHeadingTypewriter = true;
+              isHeadingInfinite = config.headingAnimation === 'typing-infinite';
+              headingAnimClass = "opacity-100";
+            } else {
+              headingAnimClass = `animate-${config.headingAnimation}`;
+            }
           }
 
           let textAnimClass = "opacity-0";
           let isTextTypewriter = false;
           let isTextInfinite = false;
-          if(index === currentSlide) {
-             if(config.textAnimation === 'none') {
-                 textAnimClass = "opacity-100";
-             } else if(config.textAnimation === 'typewriter' || config.textAnimation === 'typing-infinite') {
-                 isTextTypewriter = true;
-                 isTextInfinite = config.textAnimation === 'typing-infinite';
-                 textAnimClass = "opacity-100";
-             } else {
-                 textAnimClass = `animate-${config.textAnimation}`;
-             }
+          if (index === currentSlide) {
+            if (config.textAnimation === 'none') {
+              textAnimClass = "opacity-100";
+            } else if (config.textAnimation === 'typewriter' || config.textAnimation === 'typing-infinite') {
+              isTextTypewriter = true;
+              isTextInfinite = config.textAnimation === 'typing-infinite';
+              textAnimClass = "opacity-100";
+            } else {
+              textAnimClass = `animate-${config.textAnimation}`;
+            }
           }
 
           // Overlay style
           let hex = config.overlayColor || '#000000';
           let r = 0; let g = 0; let b = 0;
-          if(/^#([A-Fa-f0-9]{3}){1,2}$/.test(hex)){
-              let c= hex.substring(1).split('');
-              if(c.length== 3){
-                  c= [c[0], c[0], c[1], c[1], c[2], c[2]];
-              }
-              c= '0x'+c.join('');
-              r= (Number(c)>>16)&255;
-              g= (Number(c)>>8)&255;
-              b= Number(c)&255;
+          if (/^#([A-Fa-f0-9]{3}){1,2}$/.test(hex)) {
+            let c = hex.substring(1).split('');
+            if (c.length == 3) {
+              c = [c[0], c[0], c[1], c[1], c[2], c[2]];
+            }
+            c = '0x' + c.join('');
+            r = (Number(c) >> 16) & 255;
+            g = (Number(c) >> 8) & 255;
+            b = Number(c) & 255;
           }
           const rgbaOverlay = `rgba(${r}, ${g}, ${b}, ${config.overlayOpacity})`;
-          
+
           let gradientStyle = "";
           let overlayPositionClasses = "";
-          
+
           const position = config.overlayPosition || 'bottom';
-          if(position === 'bottom') {
-             overlayPositionClasses = "bottom-0 left-0 h-full w-full"; // height will be set inline
-             gradientStyle = `linear-gradient(to top, ${rgbaOverlay} 0%, rgba(${r}, ${g}, ${b}, 0) 100%)`;
-          } else if(position === 'top') {
-             overlayPositionClasses = "top-0 left-0 h-full w-full";
-             gradientStyle = `linear-gradient(to bottom, ${rgbaOverlay} 0%, rgba(${r}, ${g}, ${b}, 0) 100%)`;
-          } else if(position === 'left') {
-             overlayPositionClasses = "top-0 left-0 h-full w-full";
-             gradientStyle = `linear-gradient(to right, ${rgbaOverlay} 0%, rgba(${r}, ${g}, ${b}, 0) 100%)`;
-          } else if(position === 'right') {
-             overlayPositionClasses = "top-0 right-0 h-full w-full";
-             gradientStyle = `linear-gradient(to left, ${rgbaOverlay} 0%, rgba(${r}, ${g}, ${b}, 0) 100%)`;
+          if (position === 'bottom') {
+            overlayPositionClasses = "bottom-0 left-0 h-full w-full"; // height will be set inline
+            gradientStyle = `linear-gradient(to top, ${rgbaOverlay} 0%, rgba(${r}, ${g}, ${b}, 0) 100%)`;
+          } else if (position === 'top') {
+            overlayPositionClasses = "top-0 left-0 h-full w-full";
+            gradientStyle = `linear-gradient(to bottom, ${rgbaOverlay} 0%, rgba(${r}, ${g}, ${b}, 0) 100%)`;
+          } else if (position === 'left') {
+            overlayPositionClasses = "top-0 left-0 h-full w-full";
+            gradientStyle = `linear-gradient(to right, ${rgbaOverlay} 0%, rgba(${r}, ${g}, ${b}, 0) 100%)`;
+          } else if (position === 'right') {
+            overlayPositionClasses = "top-0 right-0 h-full w-full";
+            gradientStyle = `linear-gradient(to left, ${rgbaOverlay} 0%, rgba(${r}, ${g}, ${b}, 0) 100%)`;
           } else {
-             // center
-             overlayPositionClasses = "top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-full w-full";
-             gradientStyle = `radial-gradient(ellipse at center, ${rgbaOverlay} 0%, rgba(${r}, ${g}, ${b}, 0) 100%)`;
+            // center
+            overlayPositionClasses = "top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-full w-full";
+            gradientStyle = `radial-gradient(ellipse at center, ${rgbaOverlay} 0%, rgba(${r}, ${g}, ${b}, 0) 100%)`;
           }
 
           return (
-          <div
-            key={index}
-            className={`absolute inset-0 transition-opacity duration-1000 ease-in-out ${index === currentSlide ? "opacity-100 z-10" : "opacity-0 z-0"}`}
-          >
             <div
-              className={`absolute inset-0 bg-cover bg-center transition-all duration-[12000ms] ${imgAnimClass}`}
-              style={{ backgroundImage: `url(${slide.image})` }}
+              key={index}
+              className={`transition-opacity duration-1000 ease-in-out ${index === currentSlide ? "opacity-100" : "opacity-0 absolute inset-0 pointer-events-none"}`}
             >
-              <div 
-                 className={`absolute ${overlayPositionClasses}`}
-                 style={{
-                    height: (position === 'top' || position === 'bottom') ? config.overlayHeight : '100%',
-                    width: (position === 'left' || position === 'right') ? (config.overlayWidth || config.overlayHeight) : '100%',
-                    background: gradientStyle
-                 }}
-              ></div>
-            </div>
-            <div className="relative h-full flex flex-col justify-center pt-40 md:pt-48 max-w-7xl mx-auto px-6 z-20 pointer-events-none">
-              <div
-                className={`max-w-3xl ${index === currentSlide ? "opacity-100" : "opacity-0"}`}
-              >
-                <div className={`${config.headingSize || 'text-[2rem] sm:text-5xl md:text-8xl'} font-serif font-bold text-white ${config.spacing || 'mb-4 md:mb-6'} drop-shadow-2xl leading-tight ${headingAnimClass}`}>
-                  {isHeadingTypewriter ? (
-                    <TypewriterText text={slide.title} infinite={isHeadingInfinite} speed={config.typewriterSpeed === 'fast' ? 20 : config.typewriterSpeed === 'slow' ? 80 : config.typewriterSpeed === 'very-slow' ? 150 : 50} className="w-full" />
-                  ) : (
-                    <h1 className="w-max max-w-full">{slide.title}</h1>
-                  )}
-                </div>
-                <div className={`${config.textSize || 'text-base sm:text-xl md:text-2xl'} text-slate-200 mb-6 md:mb-10 font-light leading-relaxed drop-shadow-lg max-w-2xl ${textAnimClass}`}>
-                  {isTextTypewriter ? (
-                    <TypewriterText text={slide.subtitle} infinite={isTextInfinite} speed={config.typewriterSpeed === 'fast' ? 15 : config.typewriterSpeed === 'slow' ? 60 : config.typewriterSpeed === 'very-slow' ? 100 : 30} className="w-full" />
-                  ) : (
-                    <p>{slide.subtitle}</p>
-                  )}
-                </div>
-                <div className="flex flex-col sm:flex-row space-y-4 sm:space-y-0 sm:space-x-6 pointer-events-auto">
-                  <a
-                    href={slide.linkTarget || "#services"}
-                    className="inline-flex items-center justify-center bg-accent-500 text-white font-bold py-3 px-6 md:py-4 md:px-10 rounded-full shadow-2xl hover:bg-accent-600 transition transform hover:scale-105 active:scale-95 text-sm md:text-base pointer-events-auto"
-                  >
-                    {slide.cta} <ArrowRight className="ml-2 w-4 h-4 md:w-5 md:h-5" />
-                  </a>
-                  <a
-                    href="#about"
-                    className="inline-flex items-center justify-center bg-white/10 backdrop-blur-md border border-white/20 text-white font-bold py-3 px-6 md:py-4 md:px-10 rounded-full hover:bg-white/20 transition text-sm md:text-base pointer-events-auto"
-                  >
-                    Our Story
-                  </a>
+              {/* Solid Pure Black Background Layer */}
+              <div className="absolute inset-0 bg-black pointer-events-none select-none z-0" style={{ backgroundColor: '#000000' }} />
+              {/* Contained Hero Content Wrapper */}
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-20">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+                  {/* Left Column: Heading, Subtitle & Action Buttons */}
+                  <div className="lg:col-span-7 pt-2 md:pt-4">
+                    {/* Breadcrumb / Category Tag */}
+                    <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md border border-white/15 text-xs font-semibold text-slate-200 mb-2 sm:mb-3 shadow-sm">
+                      <Sparkles size={14} className="text-amber-400 animate-pulse" />
+                      <span>Rohani Ilaj & Collective Dua Portal</span>
+                    </div>
+
+                    {/* Main Sacred Heading */}
+                    <div className={`text-xl sm:text-3xl md:text-4xl lg:text-[38px] font-serif font-bold text-white mb-2 md:mb-3 drop-shadow-2xl leading-[1.2] uppercase tracking-wide ${headingAnimClass}`}>
+                      {isHeadingTypewriter ? (
+                        <TypewriterText text={slide.title} infinite={isHeadingInfinite} speed={config.typewriterSpeed === 'fast' ? 20 : config.typewriterSpeed === 'slow' ? 80 : config.typewriterSpeed === 'very-slow' ? 150 : 50} className="w-full" />
+                      ) : (
+                        <h1 className="w-max max-w-full">{slide.title}</h1>
+                      )}
+                    </div>
+
+                    {/* Subtitle */}
+                    <div className={`text-xs sm:text-sm md:text-base text-slate-200 font-light leading-relaxed drop-shadow-lg max-w-xl mb-3 md:mb-4 ${textAnimClass}`}>
+                      {isTextTypewriter ? (
+                        <TypewriterText text={slide.subtitle} infinite={isTextInfinite} speed={config.typewriterSpeed === 'fast' ? 15 : config.typewriterSpeed === 'slow' ? 60 : config.typewriterSpeed === 'very-slow' ? 100 : 30} className="w-full" />
+                      ) : (
+                        <p>{slide.subtitle}</p>
+                      )}
+                    </div>
+
+                    {/* Action Buttons */}
+                    <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+                      <button
+                        type="button"
+                        onClick={() => openPrayerRequestModal("self")}
+                        className="inline-flex items-center justify-center gap-2 bg-[#9e164a] hover:bg-[#7d1139] text-white font-bold py-2.5 px-5 sm:py-3 sm:px-7 rounded-full shadow-[0_10px_25px_rgba(158,22,74,0.4)] transition transform hover:scale-105 active:scale-95 text-xs sm:text-sm cursor-pointer"
+                      >
+                        <span>{slide.cta || "Pray For Me"}</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openPrayerRequestModal("deceased")}
+                        className="inline-flex items-center justify-center bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/25 text-white font-bold py-2.5 px-5 sm:py-3 sm:px-7 rounded-full transition transform hover:scale-105 active:scale-95 text-xs sm:text-sm cursor-pointer"
+                      >
+                        Pray for my deceased
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Right Column: Odometer Counter Card */}
+                  <div className="lg:col-span-5 w-full max-w-md mx-auto lg:max-w-[400px]">
+                    <div className="bg-[#2b0a16] border border-[#4a1026]/60 rounded-2xl p-3.5 sm:p-4 shadow-xl relative overflow-hidden">
+                      {/* Header */}
+                      <div className="flex items-center justify-between pb-2 mb-2.5 border-b border-white/10 text-xs">
+                        <div className="flex items-center gap-2 text-white font-bold uppercase tracking-wider text-[11px]">
+                          <span className="relative flex w-2.5 h-2.5">
+                            <span className="absolute inline-flex w-full h-full rounded-full bg-emerald-400 opacity-75 animate-ping [animation-duration:1.5s]" />
+                            <span className="absolute inline-flex w-full h-full rounded-full bg-emerald-400 opacity-75 animate-ping [animation-duration:1.5s] [animation-delay:0.75s]" />
+                            <span className="relative inline-flex w-2.5 h-2.5 rounded-full bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.8)]" />
+                          </span>
+                          <span>Live Prayer Counter</span>
+                        </div>
+                        <span className="text-[12px] text-white font-bold">
+                          Real-Time
+                        </span>
+                      </div>
+
+                      {/* Digit Boxes */}
+                      <div className="flex items-center justify-center gap-1.5 my-2">
+                        {(() => {
+                          const str = String(liveDuaCount);
+                          const padded = str.length < 5 ? str.padStart(5, "0") : str;
+                          const digits = padded.length <= 5
+                            ? [padded[0], padded[1], ",", padded[2], padded[3], padded[4]]
+                            : liveDuaCount.toLocaleString("en-US").split("");
+                          return digits.map((ch, idx) =>
+                            ch === "," ? (
+                              <span key={idx} className="text-base sm:text-lg font-black text-white/60 pb-1 px-0.5 select-none font-mono">
+                                ,
+                              </span>
+                            ) : (
+                              <div
+                                key={idx}
+                                className="w-7 h-9 sm:w-8 sm:h-10 bg-white text-slate-900 rounded-lg shadow-sm border border-slate-300 flex items-center justify-center font-mono font-black text-base sm:text-lg select-none"
+                              >
+                                {ch}
+                              </div>
+                            )
+                          );
+                        })()}
+                      </div>
+
+                      {/* Message */}
+                      <p className="text-center text-xs text-slate-200 leading-relaxed my-2">
+                        <strong className="text-white font-bold">{liveDuaCount.toLocaleString()}</strong> Souls united in prayer so far. Recite Astaghfar 5 times &amp; add your request.
+                      </p>
+
+                      {/* CTA Button */}
+                      <button
+                        type="button"
+                        onClick={() => setIsPrayerRequestModalOpen(true)}
+                        className="flex items-center justify-center gap-2 w-full bg-[#9e164a] hover:bg-[#7d1139] text-white font-bold uppercase tracking-wider text-xs py-2.5 px-4 rounded-full shadow-md transition-all active:scale-95 cursor-pointer mt-1"
+                      >
+                        <span>Join Live Prayer</span>
+                        <ArrowRight size={14} />
+                      </button>
+
+                      {/* Footer Note */}
+                      <div className="flex items-center justify-center gap-3 mt-2.5 pt-2 border-t border-white/10 text-[11px] text-white font-bold">
+                        <span>✓ 100% Free</span>
+                        <span>•</span>
+                        <span>✓ Confidential</span>
+                        <span>•</span>
+                        <span>✓ Sincere Prayers</span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-        )
-      })}
+          )
+        })}
       </section>
 
-      {/* Islamic Quick Services Ribbon (Overlaps Banner: Half on Banner, Half below Banner) */}
-      <IslamicQuickActionBar />
+      {/* Wrapper is the positioning anchor for the quick-action box below:
+          its top edge is exactly the seam between the hero banner (above,
+          ending with no bottom gap) and the slider (below, starting at this
+          wrapper's top with no top gap). The box is absolutely positioned at
+          that top edge and shifted up by -translate-y-1/2 — a transform
+          percentage resolves against the box's OWN rendered height, so this
+          centers it exactly on the seam (half over the banner, half over the
+          slider) at every breakpoint, with no hand-tuned margin guesswork. */}
+      <div className="relative">
+        <IslamicQuickActionBar />
+
+        {/* Dynamic Admin-Managed Home Banner Showcase — full-width slider,
+            flush against the bottom of the hero banner above (no gap, no
+            side padding), the same way the hero itself is full-bleed. */}
+        <HomeBannerSection />
+      </div>
+
+      {/* Spiritual Services Section: Istikhara, Dua, Ism-e-Azam */}
+      <SpiritualServicesCards />
 
       {/* Product Carousel Section */}
-      <section className="py-20 bg-spirit-50 relative border-b border-spirit-100">
-        <div className="max-w-7xl mx-auto px-6">
+      <section className="pt-20 pb-10 bg-spirit-50 relative border-b border-spirit-100 w-full">
+        <div className="w-full max-w-[1700px] 2xl:max-w-[1850px] mx-auto px-4 sm:px-8 lg:px-12 2xl:px-16">
           {/* Header */}
           <div className="flex flex-col md:flex-row justify-between items-end mb-12 gap-6">
             <div>
               <span className="text-accent-600 font-bold tracking-[0.3em] uppercase text-xs mb-3 block">
                 Sacred Store
               </span>
-              <h2 className="text-4xl font-serif font-bold text-spirit-900">
+              <h2 className="text-3xl sm:text-4xl lg:text-5xl font-serif font-bold text-spirit-900">
                 Spiritual Essentials
               </h2>
-              <p className="text-slate-500 mt-2 font-light">
+              <p className="text-slate-500 mt-2 font-light text-sm sm:text-base">
                 Curated items to enhance your spiritual journey and protection.
               </p>
             </div>
             <div className="flex gap-4">
               <Link
                 to="/store"
-                className="text-spirit-600 font-bold hover:text-accent-500 flex items-center transition-colors"
+                className="group inline-flex items-center justify-center bg-spirit-900 text-white font-bold py-3 px-7 rounded-full shadow-lg hover:bg-accent-600 hover:shadow-xl hover:scale-105 active:scale-95 transition-all text-sm sm:text-base"
               >
-                View All <ArrowRight className="w-4 h-4 ml-1" />
+                <span>View All</span>
+                <ArrowRight className="w-4 h-4 ml-2 group-hover:translate-x-1 transition-transform" />
               </Link>
             </div>
           </div>
 
           {/* Carousel Container */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8 pb-8">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-4 gap-6 sm:gap-8 pb-8">
             {productsLoading
               ? // Skeleton Loading State
-                Array(4)
-                  .fill(0)
-                  .map((_, index) => (
-                    <div
-                      key={`skeleton-${index}`}
-                      className="bg-spirit-900 rounded-[2rem] shadow-xl flex flex-col relative h-[480px] animate-pulse"
-                    >
-                      <div className="h-60 w-full bg-slate-700 rounded-t-[2rem]"></div>
-                      <div className="p-4 flex-grow flex flex-col relative bg-spirit-900 rounded-b-[2rem]">
-                        <div className="border-[3px] border-slate-700 rounded-2xl p-4 flex-grow"></div>
-                      </div>
+              Array(4)
+                .fill(0)
+                .map((_, index) => (
+                  <div
+                    key={`skeleton-${index}`}
+                    className="bg-white rounded-md border border-slate-200 flex flex-col relative animate-pulse overflow-hidden"
+                  >
+                    <div className="aspect-square w-full bg-slate-200"></div>
+                    <div className="p-2.5 flex flex-col gap-2">
+                      <div className="h-3 w-3/4 bg-slate-200 rounded"></div>
+                      <div className="h-4 w-1/2 bg-slate-200 rounded"></div>
                     </div>
-                  ))
-              : productsList.slice(0, 4).map((product, index) => {
-                  const onSale = isSaleActive(product);
-                  const currentPrice = onSale
-                    ? product.salePrice
-                    : product.price;
-
-                  const isPurchased = purchasedProductIds.includes(String(product.id));
-                  const shouldBlur = product.isBlurBeforeBuy && !isPurchased;
-                  const shouldWrap = product.isWrapBeforeBuy && !isPurchased;
-
-                  return (
-                    <Link
-                      to={`/product/${product.id}`}
-                      key={product.id}
-                      className="bg-spirit-900 rounded-[2rem] shadow-xl hover:-translate-y-1 transition-all duration-300 group flex flex-col relative h-[480px]"
-                    >
-                      {/* Price Tag */}
-                      <div className="absolute top-0 right-0 bg-accent-500 text-white font-bold text-sm px-6 py-2 rounded-tr-[2rem] rounded-bl-3xl z-30 shadow-lg">
-                        {currentPrice}
-                      </div>
-
-                      {/* Sale Tag */}
-                      {onSale && !product.isOutOfStock && (
-                        <div className="absolute top-0 left-0 bg-red-500 text-white font-bold text-xs uppercase px-5 py-2 rounded-tl-[2rem] rounded-br-2xl z-30 shadow-lg flex items-center gap-1">
-                          <Tag size={12} /> Sale
-                        </div>
-                      )}
-
-                      {/* Image Area */}
-                      <div className="h-60 w-full relative rounded-t-[2rem] overflow-hidden bg-white/5 border-b border-white/10 flex-shrink-0">
-                        <img
-                          src={product.image}
-                          alt={product.name}
-                          loading={index < 4 ? "eager" : "lazy"}
-                          className={`w-full h-full object-cover transform group-hover:scale-110 transition duration-700 
-                                          ${product.isOutOfStock ? "grayscale opacity-70" : ""} 
-                                          ${shouldBlur ? "blur-md scale-110" : ""}
-                                      `}
-                          style={shouldWrap ? { clipPath: 'polygon(0 0, 100% 0, 100% 35%, 35% 100%, 0 100%)' } : undefined}
-                        />
-
-                        {/* Wrap Overlay (Top-Left diagonal shroud) */}
-                        {shouldWrap && !product.isOutOfStock && (
-                            <div 
-                                className="absolute inset-0 z-20 cursor-pointer pointer-events-auto"
-                                onClick={(e) => {
-                                    e.preventDefault();
-                                    e.stopPropagation();
-                                    setSelectedWrapProduct(product);
-                                }}
-                            >
-                                <div 
-                                    className="absolute inset-0 bg-amber-950/40 pointer-events-none"
-                                    style={{ clipPath: 'polygon(0 0, 100% 0, 100% 35%, 35% 100%, 0 100%)' }}
-                                />
-                                <div className="absolute top-4 left-4 bg-amber-500/80 backdrop-blur-sm text-spirit-950 text-[10px] uppercase font-bold tracking-widest px-2 py-1 rounded-md flex items-center gap-1 shadow-lg">
-                                  <Lock size={10} /> Wrapped
-                                </div>
-                            </div>
-                        )}
-
-                        {/* Blur Overlay Label */}
-                        {shouldBlur && !product.isOutOfStock && (
-                          <div className="absolute inset-0 flex items-center justify-center z-20">
-                            <div className="bg-black/50 backdrop-blur-sm px-4 py-2 rounded-full border border-white/20 text-white font-bold uppercase text-[10px] tracking-widest shadow-lg flex items-center gap-2">
-                              <Lock size={12} /> Hidden Content
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Out of Stock Overlay */}
-                        {product.isOutOfStock && (
-                          <div className="absolute inset-0 bg-black/40 flex items-center justify-center z-20">
-                            <span className="bg-red-600 text-white px-4 py-2 rounded-full font-bold uppercase text-xs tracking-wider shadow-lg">
-                              Out of Stock
-                            </span>
-                          </div>
-                        )}
-
-                        {/* Overlay Actions */}
-                        <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-4 z-10">
-                          <button
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              toggleWishlist(product.id);
-                            }}
-                            className={`w-10 h-10 rounded-full flex items-center justify-center transition-transform hover:scale-110 shadow-lg ${wishlist.includes(product.id) ? "bg-red-500 text-white" : "bg-white text-spirit-900 hover:text-red-500"}`}
-                          >
-                            <Heart
-                              size={20}
-                              className={
-                                wishlist.includes(product.id)
-                                  ? "fill-current"
-                                  : ""
-                              }
-                            />
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Bottom Container */}
-                      <div className="p-4 flex-grow flex flex-col relative bg-spirit-900 rounded-b-[2rem]">
-                        <div className="border-[3px] border-accent-500 rounded-2xl p-4 flex-grow flex relative mb-2">
-                          {/* Left Column */}
-                          <div className="w-[58%] pr-3 flex flex-col">
-                            <h3 className="font-sans font-bold text-lg leading-tight uppercase tracking-wide text-white mb-2 line-clamp-2">
-                              {product.name}
-                            </h3>
-                            <p className="text-[10px] text-slate-300 line-clamp-4 leading-relaxed mb-auto">
-                              {product.description}
-                            </p>
-                            <div className="flex text-yellow-400 text-sm mt-3 tracking-widest">
-                              ★★★★★
-                            </div>
-                          </div>
-
-                          {/* Divider */}
-                          <div className="w-[1px] bg-white/20 my-1"></div>
-
-                          {/* Right Column */}
-                          <div className="w-[42%] pl-3 flex flex-col justify-start gap-4 mt-1">
-                            <div>
-                              <div className="font-bold text-[8px] text-white/50 uppercase tracking-wider mb-0.5">
-                                Category
-                              </div>
-                              <div className="text-[10px] text-white line-clamp-2 leading-tight">
-                                {product.category}
-                              </div>
-                            </div>
-                            <div>
-                              <div className="font-bold text-[8px] text-white/50 uppercase tracking-wider mb-0.5">
-                                SKU
-                              </div>
-                              <div className="text-[10px] text-white line-clamp-1 leading-tight">
-                                {product.sku}
-                              </div>
-                            </div>
-                            <div>
-                              <div className="font-bold text-[8px] text-white/50 uppercase tracking-wider mb-0.5">
-                                Status
-                              </div>
-                              <div className="text-[10px] text-white leading-tight">
-                                {product.isOutOfStock
-                                  ? "Sold Out"
-                                  : "Available"}
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Button */}
-                          <div className="absolute -bottom-4 left-1/2 -translate-x-1/2 w-max z-30">
-                            <button
-                              onClick={(e) => handleAddToCart(e, product)}
-                              disabled={!!product.isOutOfStock}
-                              className={`px-8 py-2 rounded-full font-bold text-xs shadow-xl uppercase tracking-wider transition-colors 
-                                                  ${product.isOutOfStock ? "bg-slate-500 text-slate-300 cursor-not-allowed border-none" : "bg-white text-accent-600 hover:text-white hover:bg-accent-600 border border-transparent"}
-                                              `}
-                            >
-                              {product.isOutOfStock
-                                ? "Sold Out"
-                                : "Add to Cart"}
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    </Link>
-                  );
-                })}
+                  </div>
+                ))
+              : productsList.slice(0, 4).map((product) => (
+                <ProductCard
+                  key={product.id}
+                  product={product}
+                  onRevealWrap={setSelectedWrapProduct}
+                  isWishlisted={wishlist.includes(product.id)}
+                  onToggleWishlist={toggleWishlist}
+                />
+              ))}
           </div>
 
-          {/* Visit Store Button */}
-          <div className="mt-10 flex justify-center">
-            <Link
-              to="/store"
-              className="inline-flex items-center justify-center bg-spirit-900 text-white font-bold py-4 px-10 rounded-full shadow-lg hover:bg-spirit-800 transition-all hover:scale-105 active:scale-95 group"
-            >
-              <span>Visit Sacred Store</span>
-              <ArrowRight className="ml-2 w-5 h-5 group-hover:translate-x-1 transition-transform" />
-            </Link>
-          </div>
         </div>
       </section>
 
-      {/* Spiritual Solutions (Services) Section */}
-      <section id="services" className="py-24 bg-white relative overflow-hidden">
-        {/* Decorative circle on left */}
-        <div className="absolute left-0 top-1/2 -translate-y-1/2 w-48 h-96 bg-accent-100/50 rounded-r-full z-0"></div>
+      {/* Shop By Category: Best Sellers / New Arrivals / Top Rated / On Sale */}
+      <ShopByCategorySection
+        products={productsList}
+        loading={productsLoading}
+        wishlist={wishlist}
+        onToggleWishlist={toggleWishlist}
+      />
 
-        <div className="max-w-7xl mx-auto px-6 relative z-10">
-          <div className="text-center mb-20">
-            <span className="text-accent-600 font-bold tracking-[0.3em] uppercase text-xs mb-3 block">
-              Our Services
+      {/* Spiritual Solutions (Services) Section */}
+      <section id="services" className="py-16 lg:py-24 bg-black relative overflow-hidden w-full">
+        {/* Subtle decorative glow */}
+        <div className="absolute left-0 top-1/2 -translate-y-1/2 w-72 h-96 bg-[#9e164a]/5 rounded-r-full blur-3xl pointer-events-none"></div>
+        <div className="absolute right-0 top-1/3 w-80 h-96 bg-indigo-900/10 rounded-l-full blur-3xl pointer-events-none"></div>
+
+        <div className="w-full max-w-[1700px] 2xl:max-w-[1850px] mx-auto px-4 sm:px-8 lg:px-12 2xl:px-16 relative z-10">
+          <div className="relative text-center mb-12 sm:mb-16">
+            <span className="text-[#9e164a] font-bold tracking-[0.3em] uppercase text-xs mb-3 block">
+              Our Sacred Services
             </span>
             <div className="inline-block relative">
-              <h2 className="text-4xl md:text-5xl font-serif font-bold text-spirit-900">
+              <h2 className="text-3xl sm:text-4xl md:text-5xl font-serif font-bold text-white">
                 Spiritual Solutions
               </h2>
-              {/* Decorative underline aligned perfectly under the word "Spiritual" */}
-              <div className="absolute -bottom-6 left-1 w-[4.5em] h-1.5 bg-accent-500 rounded-full shadow-[0_0_15px_rgba(16,185,129,0.35)]"></div>
+              {/* Decorative underline */}
+              <div className="absolute -bottom-4 left-1/2 -translate-x-1/2 w-24 h-1 bg-[#9e164a] rounded-full shadow-[0_0_15px_rgba(158,22,74,0.6)]"></div>
             </div>
+
+            {/* View All (top-right of section) */}
+            <Link
+              to="/services"
+              className="mt-6 sm:mt-0 sm:absolute sm:right-0 sm:top-2 inline-flex items-center justify-center px-6 py-2.5 rounded-full bg-[#2b0a16] border border-[#4a1026] text-white font-bold text-sm tracking-wide hover:bg-[#9e164a] hover:border-[#9e164a] transition-all shadow-md group"
+            >
+              <span>View All Solutions</span>
+              <ArrowRight className="ml-2 w-4 h-4 group-hover:translate-x-1.5 transition-transform" />
+            </Link>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 md:gap-12 gap-y-16">
-            {servicesList.slice(0, 8).map((service, index) => (
-              <div
-                key={index}
-                onClick={() => openConsultModal(service.title)}
-                className="flex flex-col items-center text-center group cursor-pointer"
-              >
-                <div className="relative w-28 h-28 flex items-center justify-center mb-6">
-                  {/* Outer Rotating Solid Border (Appears on hover, expanded size and width) */}
-                  <div className="absolute -inset-2 rounded-full border-[3px] border-transparent group-hover:border-accent-500 group-hover:border-t-transparent opacity-0 group-hover:opacity-100 transition-all duration-500 group-hover:animate-[spin_2s_linear_infinite] pointer-events-none"></div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-4 gap-6 md:gap-7">
+            {servicesList.slice(0, 8).map((service, index) => {
+              const themes = [
+                {
+                  category: "Divine Supplication",
+                  badge: "100% Free Consultation ★",
+                  accent: "text-sky-400",
+                  iconBox: "border-sky-500/40 bg-sky-500/15 text-sky-400",
+                  pillBg: "bg-sky-600",
+                },
+                {
+                  category: "Sacred Recitations",
+                  badge: "Authentic Quranic Wazaif ★",
+                  accent: "text-blue-400",
+                  iconBox: "border-blue-500/40 bg-blue-500/15 text-blue-400",
+                  pillBg: "bg-blue-600",
+                },
+                {
+                  category: "Divine Guidance",
+                  badge: "Confidential Istikhara ★",
+                  accent: "text-emerald-400",
+                  iconBox: "border-emerald-500/40 bg-emerald-500/15 text-emerald-400",
+                  pillBg: "bg-emerald-600",
+                },
+                {
+                  category: "Quranic Shifa",
+                  badge: "Holistic Spiritual Healing ★",
+                  accent: "text-amber-400",
+                  iconBox: "border-amber-500/40 bg-amber-500/15 text-amber-400",
+                  pillBg: "bg-amber-600",
+                },
+                {
+                  category: "Black Magic Removal",
+                  badge: "100% Guaranteed Kaat ★",
+                  accent: "text-rose-400",
+                  iconBox: "border-rose-500/40 bg-rose-500/15 text-rose-400",
+                  pillBg: "bg-rose-600",
+                },
+                {
+                  category: "Rizq & Prosperity",
+                  badge: "Open Closed Doors ★",
+                  accent: "text-purple-400",
+                  iconBox: "border-purple-500/40 bg-purple-500/15 text-purple-400",
+                  pillBg: "bg-purple-600",
+                },
+                {
+                  category: "Mental Peace",
+                  badge: "Relief from Waswas ★",
+                  accent: "text-orange-400",
+                  iconBox: "border-orange-500/40 bg-orange-500/15 text-orange-400",
+                  pillBg: "bg-orange-600",
+                },
+                {
+                  category: "Spiritual Protection",
+                  badge: "Shield Against Fear & Evil ★",
+                  accent: "text-teal-400",
+                  iconBox: "border-teal-500/40 bg-teal-500/15 text-teal-400",
+                  pillBg: "bg-teal-600",
+                },
+              ];
+              const theme = themes[index % themes.length];
+              const ServiceIcon = service.icon;
 
-                  {/* Scalable Inner Section (Shrinks to 90% on hover) */}
-                  <div className="absolute inset-0 transition-transform duration-500 group-hover:scale-90 flex items-center justify-center">
-                    {/* Middle Static Circle */}
-                    <div className="absolute inset-0 rounded-full border-[3px] border-accent-200 pointer-events-none transition-colors duration-500 group-hover:border-transparent"></div>
+              return (
+                <div
+                  key={index}
+                  onClick={() => openConsultModal(service.title)}
+                  className="flex flex-col items-start text-left group cursor-pointer p-6 sm:p-7 rounded-2xl sm:rounded-3xl border border-[#4a1026] bg-[#2b0a16] hover:bg-[#35101c] hover:border-[#9e164a]/70 shadow-[0_12px_35px_rgba(0,0,0,0.6)] hover:shadow-[0_18px_45px_rgba(158,22,74,0.22)] transition-all duration-300 relative overflow-hidden"
+                >
+                  {/* Subtle top-right ambient glow on hover */}
+                  <div className="absolute -top-12 -right-12 w-28 h-28 bg-[#9e164a]/10 rounded-full blur-2xl group-hover:bg-[#9e164a]/20 transition-all pointer-events-none" />
 
-                    {/* Inner Circle (Fills on hover) */}
-                    <div className="absolute inset-[3px] rounded-full flex items-center justify-center bg-transparent group-hover:bg-accent-500 transition-colors duration-500">
-                      <service.icon className="w-10 h-10 text-spirit-900 group-hover:text-white transition-colors duration-500 relative z-10" strokeWidth={1.5} />
-                    </div>
+                  {/* Top Icon Box */}
+                  <div className={`w-11 h-11 sm:w-12 sm:h-12 rounded-xl flex items-center justify-center border transition-transform duration-300 group-hover:scale-110 mb-4 ${theme.iconBox}`}>
+                    <ServiceIcon size={22} strokeWidth={2} />
+                  </div>
+
+                  {/* Category Tag */}
+                  <span className={`text-xs font-sans font-extrabold uppercase tracking-wider mb-1.5 ${theme.accent}`}>
+                    {theme.category}
+                  </span>
+
+                  {/* Main Service Title */}
+                  <h3 className="text-xl sm:text-[22px] font-sans font-bold text-white leading-snug tracking-tight mb-2.5 group-hover:text-white transition-colors">
+                    {service.title}
+                  </h3>
+
+                  {/* Themed Pill Badge with Star */}
+                  <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold text-white shadow-sm mb-3.5 w-fit ${theme.pillBg}`}>
+                    <span>{theme.badge}</span>
+                  </div>
+
+                  {/* Highly Readable Description */}
+                  <p className="text-slate-300 text-sm leading-relaxed mb-6 flex-grow font-normal">
+                    {service.description}
+                  </p>
+
+                  {/* Request Button / Bottom Action Row */}
+                  <div className="mt-auto pt-4 border-t border-white/10 w-full flex items-center justify-between text-xs font-bold text-slate-200 group-hover:text-[#9e164a] transition-colors">
+                    <span className="uppercase tracking-wider">Request For {service.title}</span>
+                    <ArrowRight size={15} className="group-hover:translate-x-1.5 transition-transform text-[#9e164a]" />
                   </div>
                 </div>
-                
-                {/* Title */}
-                <h3 className="text-xl font-bold text-spirit-900 mb-3 group-hover:text-accent-600 transition-colors">
-                  {service.title}
-                </h3>
-                
-                {/* Description */}
-                <p className="text-slate-500 text-sm leading-relaxed max-w-[220px] mb-6 flex-grow">
-                  {service.description}
-                </p>
-
-                {/* Request Button */}
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openConsultModal(service.title);
-                  }}
-                  className="mt-auto px-6 py-2.5 rounded-full border border-accent-200 text-spirit-900 font-semibold text-sm transition-all duration-300 hover:bg-accent-500 hover:text-white hover:border-accent-500 group-hover:border-accent-500"
-                >
-                  Request For {service.title}
-                </button>
-              </div>
-            ))}
-          </div>
-          
-          <div className="mt-16 text-center">
-            <Link 
-              to="/services" 
-              className="inline-flex items-center justify-center px-10 py-4 rounded-full bg-spirit-900 text-white font-bold tracking-wide hover:bg-accent-600 transition-all shadow-[0_10px_30px_rgba(7,54,48,0.3)] hover:shadow-[0_15px_40px_rgba(16,185,129,0.35)] group"
-            >
-              View All Services
-              <ArrowRight className="ml-3 w-5 h-5 group-hover:translate-x-2 transition-transform" />
-            </Link>
+              );
+            })}
           </div>
         </div>
       </section>
@@ -1234,8 +1249,8 @@ const Home: React.FC = () => {
       <OurHappyClients onOpenConsult={openConsultModal} />
 
       {/* About Section */}
-      <section id="about" className="py-32 bg-white">
-        <div className="max-w-7xl mx-auto px-6 grid grid-cols-1 lg:grid-cols-2 gap-20 items-center">
+      <section id="about" className="py-24 lg:py-32 bg-white w-full">
+        <div className="w-full max-w-[1700px] 2xl:max-w-[1850px] mx-auto px-4 sm:px-8 lg:px-12 2xl:px-16 grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-20 items-center">
           <div className="relative group/aboutImg ml-4 md:ml-6 mb-12 md:mb-0 mr-4 md:mr-8">
             <div className="absolute -top-4 -left-4 md:-top-6 md:-left-6 w-24 h-24 md:w-32 md:h-32 bg-accent-50 rounded-full -z-10 animate-pulse"></div>
             <img
@@ -1244,7 +1259,9 @@ const Home: React.FC = () => {
               className="rounded-[2rem] md:rounded-[3rem] shadow-2xl h-[350px] md:h-[550px] w-full object-cover transition-transform duration-700 group-hover/aboutImg:scale-[1.02]"
             />
             <div className="absolute -bottom-6 -right-4 md:-bottom-8 md:-right-8 bg-spirit-900 text-accent-400 p-6 md:p-10 rounded-[1.5rem] md:rounded-[2rem] shadow-2xl border border-white/10 z-10 w-[70%] sm:w-auto text-center md:text-left">
-              <div className="text-4xl md:text-5xl font-serif font-bold mb-1 md:mb-2 text-center md:text-left">12+</div>
+              <div className="text-4xl md:text-5xl font-serif font-bold mb-1 md:mb-2 text-center md:text-left font-mono">
+                <CountUpNumber end={12} suffix="+" duration={1800} />
+              </div>
               <div className="text-[10px] md:text-xs uppercase tracking-[0.2em] md:tracking-[0.3em] font-bold text-slate-400 text-center md:text-left">
                 Years Of Shifa
               </div>
@@ -1258,19 +1275,23 @@ const Home: React.FC = () => {
               Bridging Timeless Truths with Healing Hands
             </h2>
             <p className="text-xl text-slate-700 leading-relaxed mb-8">
-              Jaadu ki kaat is a spiritual sanctuary for those seeking clarity
+              Improveaura is a spiritual sanctuary for those seeking clarity
               in a complex world. We provide a safe, compassionate space for
               seekers of all backgrounds to find genuine restoration.
             </p>
             <div className="grid grid-cols-2 gap-10 border-t border-slate-100 pt-10">
               <div className="group/stat">
-                <p className="text-4xl font-bold text-spirit-900">1.5k+</p>
+                <p className="text-4xl font-bold text-spirit-900 font-mono">
+                  <CountUpNumber end={1500} isKFormat={true} suffix="+" duration={2200} />
+                </p>
                 <p className="text-sm text-slate-500 font-bold uppercase tracking-widest">
                   Solutions Found
                 </p>
               </div>
               <div className="group/stat">
-                <p className="text-4xl font-bold text-spirit-900">100%</p>
+                <p className="text-4xl font-bold text-spirit-900 font-mono">
+                  <CountUpNumber end={100} suffix="%" duration={2000} />
+                </p>
                 <p className="text-sm text-slate-500 font-bold uppercase tracking-widest">
                   Confidential
                 </p>
@@ -1280,168 +1301,76 @@ const Home: React.FC = () => {
         </div>
       </section>
 
-      {/* Donation Section */}
-      <section className="py-24 bg-spirit-900 relative overflow-hidden border-t border-white/5">
-        <div className="absolute top-0 left-0 w-full h-full overflow-hidden z-0">
-          <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-accent-500/20 rounded-full blur-[120px] -translate-y-1/2 translate-x-1/3"></div>
-          <div className="absolute bottom-0 left-0 w-[300px] h-[300px] bg-accent-500/10 rounded-full blur-[80px] translate-y-1/2 -translate-x-1/3"></div>
-        </div>
-        <div className="max-w-7xl mx-auto px-6 relative z-10 grid grid-cols-1 lg:grid-cols-2 gap-16 items-center">
-          <div className="animate-fade-in-up">
-            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-accent-500/10 border border-accent-500/20 text-accent-400 text-xs font-bold uppercase tracking-widest mb-8">
-              <Heart size={14} className="fill-current animate-pulse" />
-              <span>Support Our Mission</span>
-            </div>
-            <h2 className="text-4xl md:text-6xl font-serif font-bold text-white mb-6 leading-tight">
-              Empower the Light of{" "}
-              <span className="text-accent-500">Healing</span>
-            </h2>
-            <p className="text-slate-300 text-lg leading-relaxed mb-10 font-light">
-              Jaadu ki kaat is a sanctuary dedicated to providing spiritual
-              relief to everyone, regardless of their financial means. Your
-              Sadaqah and donations enable us to offer free consultations,
-              maintain this platform, and reach those in desperate need of hope.
-            </p>
-            <div className="space-y-6">
-              <div className="flex items-start gap-4">
-                <div className="w-10 h-10 rounded-full bg-spirit-800 flex items-center justify-center shrink-0 border border-white/10 text-accent-400 shadow-lg">
-                  <HandHeart size={20} />
-                </div>
-                <div>
-                  <h4 className="text-white font-bold text-lg mb-1">
-                    Sponsor a Consultation
-                  </h4>
-                  <p className="text-slate-400 text-sm">
-                    Help someone receive the guidance they cannot afford.
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-start gap-4">
-                <div className="w-10 h-10 rounded-full bg-spirit-800 flex items-center justify-center shrink-0 border border-white/10 text-accent-400 shadow-lg">
-                  <ShieldCheck size={20} />
-                </div>
-                <div>
-                  <h4 className="text-white font-bold text-lg mb-1">
-                    Sustain the Sanctuary
-                  </h4>
-                  <p className="text-slate-400 text-sm">
-                    Keep our digital doors open and resources accessible to all.
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="relative group">
-            <div className="absolute -inset-1 bg-gradient-to-br from-accent-500 to-spirit-700 rounded-[2.5rem] blur opacity-40 group-hover:opacity-60 transition duration-1000"></div>
-            <div className="relative bg-spirit-800/50 backdrop-blur-xl border border-white/10 rounded-[2rem] p-8 md:p-10 shadow-2xl">
-              <div className="text-center mb-8">
-                <h3 className="text-2xl font-serif font-bold text-white mb-2">
-                  Make a Contribution
-                </h3>
-                <p className="text-slate-400 text-sm">
-                  Secure & Confidential Transaction
-                </p>
-              </div>
-
-              <div className="grid grid-cols-3 gap-3 mb-6">
-                {["2", "5", "10"].map((amount) => (
-                  <button
-                    key={amount}
-                    onClick={() => handleAmountClick(amount)}
-                    className={`py-4 rounded-xl border font-bold transition-all ${
-                      donationAmount === amount
-                        ? "bg-accent-500 border-accent-500 text-white shadow-[0_0_15px_rgba(16,185,129,0.4)]"
-                        : "border-white/10 bg-white/5 text-white hover:bg-white/10"
-                    }`}
-                  >
-                    ${amount}
-                  </button>
-                ))}
-              </div>
-
-              <div className="mb-8">
-                <div className="relative">
-                  <span className="absolute left-5 top-1/2 -translate-y-1/2 text-slate-400 font-bold">
-                    $
-                  </span>
-                  <input
-                    type="number"
-                    placeholder="Custom Amount"
-                    value={customDonation}
-                    onChange={handleCustomAmountChange}
-                    className="w-full bg-white/5 border border-white/10 rounded-xl py-4 pl-10 pr-4 text-white placeholder-slate-500 focus:outline-none focus:border-accent-500 focus:ring-1 focus:ring-accent-500 transition font-bold"
-                  />
-                </div>
-              </div>
-
-              <button
-                onClick={handleDonateClick}
-                className="w-full bg-accent-500 text-white font-bold py-5 rounded-xl shadow-xl hover:bg-accent-400 hover:shadow-[0_0_25px_rgba(16,185,129,0.5)] transition-all transform active:scale-95 flex items-center justify-center gap-2"
-              >
-                <span>Donate Now</span>
-                <CircleArrowRight size={20} />
-              </button>
-
-              <div className="mt-6 flex items-center justify-center gap-2 text-[10px] text-slate-500 font-bold uppercase tracking-widest">
-                <Lock size={12} />
-                <span>SSL Encrypted • 100% Secure</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Services Section */}
-            {/* Collective Prayer Section */}
-      <section className="py-24 relative overflow-hidden bg-slate-950">
+      {/* Collective Prayer Section — Compact, Cinematic & Professional */}
+      <section className="py-12 sm:py-16 md:py-20 relative overflow-hidden bg-slate-950 w-full border-y border-spirit-800/40">
+        {/* Background Image & Vignette */}
         <div className="absolute inset-0 z-0">
           <img
             src="https://images.unsplash.com/photo-1565552629477-ff14d8db1922?ixlib=rb-4.0.3&auto=format&fit=crop&w=1920&q=80"
             alt="Holy Kaaba"
-            className="w-full h-full object-cover opacity-50"
+            className="w-full h-full object-cover object-center opacity-40 scale-105"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-spirit-900 via-spirit-900/60 to-transparent"></div>
-          <div className="absolute inset-0 bg-gradient-to-b from-spirit-900/40 to-transparent"></div>
+          <div className="absolute inset-0 bg-gradient-to-r from-spirit-950 via-[#06183e]/85 to-spirit-950" />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-transparent to-black/60" />
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-accent-500/10 rounded-full blur-3xl pointer-events-none" />
         </div>
 
-        <div className="relative z-10 max-w-4xl mx-auto px-6 text-center">
-          <div className="inline-flex items-center justify-center p-3 mb-8 bg-white/10 backdrop-blur-md border border-white/20 rounded-full shadow-2xl animate-fade-in-up">
-            <Users className="w-5 h-5 text-accent-400 mr-2" />
-            <span className="text-white font-bold tracking-widest text-xs uppercase">
-              Community of Light
-            </span>
+        {/* Content Container */}
+        <div className="relative z-10 w-full max-w-4xl mx-auto px-4 sm:px-8 text-center">
+          {/* Subtle Category Pill Badge */}
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 backdrop-blur-md border border-white/20 text-[11px] sm:text-xs font-bold text-accent-300 uppercase tracking-widest mb-4 shadow-md">
+            <Users size={14} className="text-accent-400" />
+            <span>Join Our Weekly Prayers Channel &bull; Community of Light</span>
           </div>
 
-          <h2 className="text-4xl md:text-6xl font-serif font-bold text-white mb-8 leading-tight drop-shadow-xl">
-            Collective Prayers at the <br />
+          {/* Heading */}
+          <h2 className="text-2xl sm:text-4xl md:text-5xl font-serif font-bold text-white mb-3 sm:mb-4 leading-tight drop-shadow-xl">
+            Collective Prayers at the{" "}
             <span className="text-accent-400">Holy Kaaba</span>
           </h2>
 
-          <p className="text-xl text-slate-200 leading-relaxed mb-8 font-light drop-shadow-md">
+          {/* Subtitle */}
+          <p className="text-xs sm:text-sm md:text-base text-slate-200 leading-relaxed mb-6 font-light drop-shadow max-w-2xl mx-auto">
             We gather Ism-e-Azam recitations and sacred Wazaif from our global
             community to present them in a grand collective prayer in front of
             the Holy Kaaba.
           </p>
 
+          {/* Action CTA Button */}
           <button
             onClick={() => setIsPrayerRequestModalOpen(true)}
-            className="bg-accent-500 text-white font-bold py-5 px-12 rounded-full shadow-[0_0_30px_rgba(16,185,129,0.4)] hover:bg-accent-600 transition transform hover:scale-105 active:scale-95 text-lg flex items-center justify-center mx-auto"
+            className="inline-flex items-center justify-center gap-2.5 bg-[#9e164a] hover:bg-[#7d1139] text-white font-bold py-3 px-8 sm:py-3.5 sm:px-10 rounded-full shadow-[0_10px_25px_rgba(158,22,74,0.45)] hover:shadow-[0_15px_35px_rgba(158,22,74,0.6)] transition-all transform hover:scale-105 active:scale-95 text-sm sm:text-base cursor-pointer"
           >
             <span>Request For Pray Now</span>
-            <HandHeart className="ml-3 w-6 h-6 animate-pulse" />
+            <HandHeart size={18} className="animate-pulse" />
           </button>
+
+          {/* Trust points */}
+          <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-6 mt-6 text-[11px] sm:text-xs text-slate-300/80 font-medium">
+            <span className="flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+              Free Spiritual Service
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-accent-400"></span>
+              100% Ba-Pardah &amp; Confidential
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-blue-400"></span>
+              Presented at Multazam &amp; Hateem
+            </span>
+          </div>
         </div>
       </section>
 
       {/* Divine Guidance & Why Choose Us Section */}
-      <section className="py-12 lg:py-16 bg-[#FAF8F5] relative overflow-hidden">
+      <section className="py-12 lg:py-16 bg-[#FAF8F5] relative overflow-hidden w-full">
         <div className="absolute top-0 right-0 w-80 h-80 bg-accent-50/60 rounded-full blur-3xl opacity-60 -translate-y-1/2 translate-x-1/2 pointer-events-none"></div>
         <div className="absolute bottom-0 left-0 w-80 h-80 bg-spirit-100/40 rounded-full blur-3xl opacity-60 translate-y-1/2 -translate-x-1/2 pointer-events-none"></div>
 
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+        <div className="w-full max-w-[1700px] 2xl:max-w-[1850px] mx-auto px-4 sm:px-8 lg:px-12 2xl:px-16 relative z-10">
           <div className="flex flex-col lg:flex-row items-stretch gap-5 lg:gap-6">
-            
+
             {/* Left Framed Box: Why Choose Us */}
             <div className="lg:w-[38%] flex flex-col">
               <div className="border-2 border-spirit-900 bg-white/70 backdrop-blur-xs p-5 sm:p-6 lg:p-7 flex flex-col justify-center h-full relative group shadow-xs">
@@ -1538,65 +1467,134 @@ const Home: React.FC = () => {
         </div>
       </section>
 
-      {/* Get Ism-e-Azam Section */}
-      <section className="py-24 bg-slate-50 relative overflow-hidden">
-        <div className="max-w-7xl mx-auto px-6 grid grid-cols-1 lg:grid-cols-2 gap-16 items-center">
-          <div className="relative rounded-[2rem] overflow-hidden shadow-2xl border border-white group order-last lg:order-first">
-            <img
-              src="https://res.cloudinary.com/dq0ccjs6y/image/upload/v1767286638/Ism-e-Azam_h57xgn.webp"
-              alt="Ism-e-Azam"
-              className="w-full h-[500px] object-cover"
-            />
-            <div className="absolute bottom-0 left-0 right-0 p-8 bg-gradient-to-t from-black/80 to-transparent z-20">
-              <p className="text-white font-serif font-bold text-xl">
-                Unlock Your Spiritual Potential
-              </p>
+      {/* Get Ism-e-Azam Section — Balanced, Modern & Professional */}
+      <section className="py-12 sm:py-16 lg:py-20 bg-slate-50 relative overflow-hidden w-full border-t border-slate-200/60">
+        {/* Soft background ambient light */}
+        <div className="absolute top-1/2 left-0 w-96 h-96 bg-accent-500/5 rounded-full blur-3xl pointer-events-none -translate-y-1/2" />
+        <div className="absolute bottom-0 right-0 w-80 h-80 bg-spirit-900/5 rounded-full blur-3xl pointer-events-none" />
+
+        <div className="w-full max-w-[1700px] 2xl:max-w-[1850px] mx-auto px-4 sm:px-8 lg:px-12 2xl:px-16 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-14 items-center">
+          {/* Left Column: Image with balanced height & glowing border (lg:col-span-5) */}
+          <div className="lg:col-span-5 flex justify-center order-last lg:order-first">
+            <div className="relative w-full max-w-md rounded-[2rem] overflow-hidden shadow-2xl border-4 border-white bg-spirit-950 group">
+              <img
+                src="https://res.cloudinary.com/dq0ccjs6y/image/upload/v1767286638/Ism-e-Azam_h57xgn.webp"
+                alt="Ism-e-Azam"
+                className="w-full h-[300px] sm:h-[350px] md:h-[390px] object-cover group-hover:scale-105 transition-transform duration-700"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-spirit-950/90 via-transparent to-black/20 pointer-events-none" />
+              <div className="absolute bottom-0 left-0 right-0 p-5 sm:p-6 z-20 flex items-center justify-between">
+                <div>
+                  <span className="text-accent-300 font-bold text-[10px] tracking-widest uppercase block mb-0.5">
+                    Sacred Divine Name
+                  </span>
+                  <p className="text-white font-serif font-bold text-base sm:text-lg">
+                    Unlock Your Spiritual Potential
+                  </p>
+                </div>
+                <div className="w-10 h-10 rounded-full bg-white/10 backdrop-blur-md border border-white/20 flex items-center justify-center text-accent-300">
+                  <Sparkles size={18} />
+                </div>
+              </div>
             </div>
           </div>
 
-          <div className="animate-fade-in-up">
-            <span className="text-accent-600 font-bold tracking-[0.3em] uppercase text-xs mb-4 block">
-              Spiritual Power
-            </span>
-            <h2 className="text-4xl md:text-5xl font-serif font-bold text-spirit-900 mb-6 leading-tight">
-              Get Ism-e-Azam
+          {/* Right Column: Rich, balanced content (lg:col-span-7) */}
+          <div className="lg:col-span-7 flex flex-col justify-center">
+            {/* Pill Badge */}
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-accent-50 text-accent-700 border border-accent-200 text-xs font-bold uppercase tracking-wider mb-3 self-start shadow-xs">
+              <Sparkles size={13} className="text-accent-600" />
+              <span>Spiritual Power &amp; Divine Blessing</span>
+            </div>
+
+            <h2 className="text-3xl sm:text-4xl lg:text-5xl font-serif font-bold text-spirit-900 mb-3 leading-tight">
+              Get Your Personal <span className="text-[#9e164a]">Ism-e-Azam</span>
             </h2>
-            <div className="w-20 h-1.5 bg-accent-500 rounded-full mb-8"></div>
-            <p className="text-lg text-slate-600 mb-6 leading-relaxed font-light">
-              The Ism-e-Azam is the Supreme Name of the Divine, a sacred key
-              that unlocks the doors of acceptance for your deepest prayers.
-            </p>
-            <button
-              onClick={() => setIsIsmeAzamModalOpen(true)}
-              className="inline-flex items-center justify-center bg-accent-500 text-white font-bold py-4 px-10 rounded-full shadow-xl hover:bg-accent-600 transition transform hover:scale-105 active:scale-95"
-            >
-              <span>Get Your Ism-e-Azam</span>
-              <Star className="ml-2 w-5 h-5 fill-white text-white" />
-            </button>
+
+            {/* Typewriter Paragraph */}
+            <div className="text-sm sm:text-base text-slate-600 mb-5 leading-relaxed font-light min-h-[3rem] sm:min-h-[2.5rem]">
+              <TypewriterText
+                text="The Ism-e-Azam is the Supreme Name of the Divine, a sacred key that unlocks the doors of acceptance for your deepest prayers."
+                speed={35}
+                infinite={true}
+              />
+            </div>
+
+            {/* 3 Key Benefits Points */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
+              <div className="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-xs flex items-start gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 mt-0.5">
+                  <CheckCircle2 size={16} />
+                </div>
+                <div>
+                  <h4 className="text-xs font-bold text-spirit-900">Divine Acceptance</h4>
+                  <p className="text-[11px] text-slate-500 leading-snug mt-0.5">Doors to answered prayers</p>
+                </div>
+              </div>
+
+              <div className="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-xs flex items-start gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-accent-50 text-accent-600 flex items-center justify-center shrink-0 mt-0.5">
+                  <ShieldCheck size={16} />
+                </div>
+                <div>
+                  <h4 className="text-xs font-bold text-spirit-900">Spiritual Shield</h4>
+                  <p className="text-[11px] text-slate-500 leading-snug mt-0.5">Protection against unseen trials</p>
+                </div>
+              </div>
+
+              <div className="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-xs flex items-start gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 mt-0.5">
+                  <Sparkles size={16} />
+                </div>
+                <div>
+                  <h4 className="text-xs font-bold text-spirit-900">Abjad Calculation</h4>
+                  <p className="text-[11px] text-slate-500 leading-snug mt-0.5">Personalized numeric pairing</p>
+                </div>
+              </div>
+            </div>
+
+            {/* Action Buttons */}
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                onClick={() => setIsIsmeAzamModalOpen(true)}
+                className="inline-flex items-center justify-center gap-2.5 bg-[#9e164a] hover:bg-[#7d1139] text-white font-bold py-3 sm:py-3.5 px-8 rounded-full shadow-[0_10px_25px_rgba(158,22,74,0.4)] hover:shadow-[0_15px_30px_rgba(158,22,74,0.55)] transition-all transform hover:scale-105 active:scale-95 text-xs sm:text-sm cursor-pointer"
+              >
+                <span>Calculate &amp; Get Ism-e-Azam</span>
+                <Star size={16} className="fill-white text-white" />
+              </button>
+
+              <button
+                onClick={() => openConsultModal("Ism-e-Azam Consultation")}
+                className="inline-flex items-center justify-center gap-2 bg-white hover:bg-slate-50 text-spirit-900 border border-slate-300 font-bold py-3 sm:py-3.5 px-6 rounded-full transition text-xs sm:text-sm cursor-pointer shadow-xs"
+              >
+                <span>Free Consultation</span>
+                <ArrowRight size={14} />
+              </button>
+            </div>
           </div>
         </div>
       </section>
 
       {/* NEW: Blog Carousel Section */}
       {allPosts.length > 0 && blogSections.length > 0 ? (
-          <div className="py-20 bg-white border-t border-slate-50 overflow-hidden px-6">
-             <div className="max-w-7xl mx-auto w-full">
-                <BlogSectionsRenderer sections={blogSections} allPosts={allPosts} />
-             </div>
+        <div className="py-20 bg-white border-t border-slate-50 overflow-hidden px-4 sm:px-8 lg:px-12 2xl:px-16 w-full">
+          <div className="w-full max-w-[1700px] 2xl:max-w-[1850px] mx-auto">
+            <BlogSectionsRenderer sections={blogSections} allPosts={allPosts} />
           </div>
+        </div>
       ) : blogPosts.length > 0 ? (
-        <section className="py-20 bg-white border-t border-slate-50 overflow-hidden">
-          <div className="max-w-7xl mx-auto px-6 mb-12 text-center">
+        <section className="py-20 bg-white border-t border-slate-50 overflow-hidden w-full">
+          <div className="w-full max-w-[1700px] 2xl:max-w-[1850px] mx-auto px-4 sm:px-8 lg:px-12 2xl:px-16 mb-12 text-center">
             <span className="text-accent-600 font-bold tracking-[0.3em] uppercase text-xs mb-3 block">
               Sacred Knowledge
             </span>
-            <h2 className="text-4xl font-serif font-bold text-spirit-900">
+            <h2 className="text-3xl sm:text-4xl lg:text-5xl font-serif font-bold text-spirit-900">
               Wisdom & Insights
             </h2>
           </div>
 
-          <div className="max-w-7xl mx-auto w-full group pb-8">
-            <div className="flex overflow-x-auto snap-x snap-mandatory md:grid md:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-8 px-6 hide-scrollbar" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
+          <div className="w-full max-w-[1700px] 2xl:max-w-[1850px] mx-auto group pb-8 px-4 sm:px-8 lg:px-12 2xl:px-16">
+            <div className="flex overflow-x-auto snap-x snap-mandatory md:grid md:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-8 hide-scrollbar" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
               {blogPosts.slice(0, 6).map((post) => (
                 <div
                   key={post.id}
@@ -1632,68 +1630,64 @@ const Home: React.FC = () => {
             </div>
             {blogPosts.length > 6 && (
               <div className="mt-12 text-center px-6">
-                 <Link to="/blog" className="inline-flex items-center justify-center bg-spirit-900 text-white font-bold py-4 px-10 rounded-full shadow-lg hover:bg-spirit-800 transition-all hover:scale-105 active:scale-95 group">
-                    <span>View All Insights</span>
-                    <ArrowRight className="ml-2 w-5 h-5 group-hover:translate-x-1 transition-transform" />
-                 </Link>
+                <Link to="/blog" className="inline-flex items-center justify-center bg-spirit-900 text-white font-bold py-4 px-10 rounded-full shadow-lg hover:bg-spirit-800 transition-all hover:scale-105 active:scale-95 group">
+                  <span>View All Insights</span>
+                  <ArrowRight className="ml-2 w-5 h-5 group-hover:translate-x-1 transition-transform" />
+                </Link>
               </div>
             )}
           </div>
         </section>
       ) : null}
-      
-      {/* Target: home or / page sections */}
-      {pageSections.filter(sec => sec.pageTarget === 'home' || sec.pageTarget === '/').map(section => (
-         <DynamicSection key={section.id} section={section} />
-      ))}
 
-      {/* Insights Section */}
-      <section id="contact" className="py-24 bg-white border-t border-slate-50">
-        <div className="max-w-7xl mx-auto px-6 grid grid-cols-1 lg:grid-cols-2 gap-16 items-stretch">
-          <div className="flex flex-col justify-center items-start">
-            <span className="text-accent-600 font-bold tracking-[0.3em] uppercase text-xs mb-4 block">
+      {/* Seek the Light — Full Width Section */}
+      <section id="contact" className="bg-gradient-to-r from-spirit-900 to-[#45091f] border-t border-spirit-800 w-full">
+        <div className="w-full flex flex-col lg:flex-row items-stretch">
+          {/* Left: Text */}
+          <div className="flex-1 px-8 sm:px-14 lg:px-20 py-10 flex flex-col justify-center">
+            <span className="text-accent-400 font-bold tracking-[0.25em] uppercase text-[11px] mb-2 block">
               Here For You
             </span>
-            <h3 className="text-3xl md:text-4xl font-serif font-bold text-spirit-900 mb-6 leading-tight">
-              Seek the Light, <br />
-              Find Your Way.
+            <h3 className="text-2xl sm:text-3xl font-serif font-bold text-white mb-3 leading-snug">
+              Seek the Light,{" "}
+              <span className="text-accent-400">Find Your Way.</span>
             </h3>
-            <p className="text-slate-600 text-lg mb-8 leading-relaxed font-light">
-              No matter how heavy the burden or how deep the darkness, spiritual
-              relief is within reach. We are here to listen, guide, and help you
-              overcome life's unseen challenges with compassion and
-              confidentiality. Reach out to us today.
+            <p className="text-slate-300 text-sm mb-5 leading-relaxed font-light max-w-sm">
+              No matter how heavy the burden, spiritual relief is within reach.
+              We guide you with compassion and full confidentiality.
             </p>
             <button
               onClick={() => setIsContactModalOpen(true)}
-              className="inline-flex items-center justify-center bg-spirit-900 text-white font-bold py-4 px-10 rounded-full shadow-lg hover:bg-spirit-800 transition transform hover:scale-105 group"
+              className="self-start inline-flex items-center gap-2 bg-white text-spirit-900 font-bold py-2.5 px-6 rounded-full text-sm shadow hover:bg-accent-50 transition group"
             >
               <span>Contact Us Now</span>
-              <ArrowRight className="ml-2 w-5 h-5 group-hover:translate-x-1 transition-transform" />
+              <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
             </button>
           </div>
 
-          <div className="bg-spirit-900 p-12 rounded-[3rem] flex flex-col justify-center text-white relative overflow-hidden border border-white/5 shadow-2xl">
-            <div className="absolute -top-10 -right-10 w-48 h-48 bg-accent-500/15 rounded-full blur-3xl"></div>
+          {/* Divider */}
+          <div className="hidden lg:block w-px bg-white/10 my-6" />
+
+          {/* Right: Subscribe */}
+          <div className="flex-1 px-8 sm:px-14 lg:px-20 py-10 flex flex-col justify-center relative overflow-hidden">
+            <div className="absolute -top-8 -right-8 w-36 h-36 bg-accent-500/20 rounded-full blur-2xl pointer-events-none" />
             <div className="relative z-10">
-              <h2 className="text-4xl font-serif font-bold mb-6">
+              <h4 className="text-xl sm:text-2xl font-serif font-bold text-white mb-1">
                 Join the Circle of{" "}
                 <span className="text-accent-400">Shifa</span>
-              </h2>
-              <p className="text-slate-300 text-lg mb-8 leading-relaxed">
-                Stay connected with divine wisdom. Subscribe to receive sacred
-                Wazaif, healing affirmations, and spiritual updates directly to
-                your heart.
+              </h4>
+              <p className="text-slate-300 text-xs sm:text-sm mb-4 leading-relaxed font-light">
+                Subscribe to receive sacred Wazaif and healing affirmations directly to your heart.
               </p>
-              <form className="space-y-4">
+              <form className="flex flex-col sm:flex-row gap-2.5">
                 <input
                   type="email"
                   placeholder="Your Email Address"
-                  className="w-full px-6 py-4 bg-white/5 border border-white/10 rounded-2xl outline-none focus:border-accent-400 transition text-white text-lg"
+                  className="flex-1 px-4 py-2.5 bg-white/10 border border-white/15 rounded-xl outline-none focus:border-accent-400 transition text-white text-sm placeholder:text-slate-400"
                 />
-                <button className="w-full bg-accent-500 text-white font-bold py-4 rounded-2xl hover:bg-accent-600 transition shadow-xl flex items-center justify-center gap-3 text-lg group">
-                  <span>Subscribe to Wisdom</span>{" "}
-                  <Send className="w-5 h-5 group-hover:translate-x-1 group-hover:-translate-y-1 transition-transform" />
+                <button className="bg-accent-500 hover:bg-accent-600 text-white font-bold py-2.5 px-5 rounded-xl transition shadow-lg flex items-center justify-center gap-2 text-sm group shrink-0">
+                  <span>Subscribe</span>
+                  <Send className="w-4 h-4 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
                 </button>
               </form>
             </div>
@@ -1701,113 +1695,6 @@ const Home: React.FC = () => {
         </div>
       </section>
 
-      {/* Donation Modal */}
-      {isDonationModalOpen && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center px-4 animate-fade-in overflow-hidden">
-          <div
-            className="absolute inset-0 bg-spirit-900/90 backdrop-blur-sm"
-            onClick={() => setIsDonationModalOpen(false)}
-          ></div>
-          <div className="bg-white rounded-3xl w-full max-w-md relative z-10 shadow-2xl overflow-hidden animate-fade-in-up border border-slate-100 max-h-[90vh] flex flex-col">
-            <div className="bg-spirit-900 px-6 py-4 flex justify-between items-center shrink-0">
-              <div>
-                <h3 className="text-lg font-serif font-bold text-white flex items-center">
-                  <Heart className="w-4 h-4 mr-2 text-accent-500 fill-accent-500" />{" "}
-                  Complete Donation
-                </h3>
-              </div>
-              <button
-                onClick={() => setIsDonationModalOpen(false)}
-                className="text-slate-400 hover:text-white transition-colors bg-white/10 hover:bg-white/20 p-1.5 rounded-full"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <div className="p-6 overflow-y-auto custom-scrollbar">
-              <form onSubmit={handleProcessPayment} className="space-y-4">
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1.5">
-                    Cardholder Name
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Name on Card"
-                    value={cardName}
-                    onChange={(e) => setCardName(e.target.value)}
-                    className="w-full pl-4 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1.5">
-                    Card Number
-                  </label>
-                  <div className="relative">
-                    <div className="absolute left-4 top-1/2 -translate-y-1/2">
-                      {getCardIcon()}
-                    </div>
-                    <input
-                      type="text"
-                      required
-                      placeholder="0000 0000 0000 0000"
-                      maxLength={23}
-                      value={cardNumber}
-                      onChange={handleCardNumberChange}
-                      className="w-full pl-12 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1.5">
-                      Expiry
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="MM/YY"
-                      maxLength={5}
-                      value={cardExpiry}
-                      onChange={(e) => setCardExpiry(e.target.value)}
-                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1.5">
-                      CVC
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="123"
-                      maxLength={4}
-                      value={cardCvc}
-                      onChange={(e) => setCardCvc(e.target.value)}
-                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
-                    />
-                  </div>
-                </div>
-                <button
-                  type="submit"
-                  disabled={isProcessing}
-                  className="w-full bg-accent-500 text-white font-bold py-4 rounded-xl mt-2 flex items-center justify-center gap-2"
-                >
-                  {isProcessing ? (
-                    <Loader2 className="animate-spin w-4 h-4" />
-                  ) : (
-                    <CircleArrowRight size={18} />
-                  )}
-                  <span>
-                    {isProcessing
-                      ? "Processing..."
-                      : `Donate $${customDonation || donationAmount}`}
-                  </span>
-                </button>
-              </form>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Consultation Modal */}
       {isConsultModalOpen && (
@@ -1816,22 +1703,29 @@ const Home: React.FC = () => {
             className="absolute inset-0 bg-spirit-900/90 backdrop-blur-sm"
             onClick={() => setIsConsultModalOpen(false)}
           ></div>
-          <div className="bg-white rounded-3xl w-full max-w-lg relative z-10 shadow-2xl overflow-hidden animate-fade-in-up border border-slate-100 max-h-[90vh] flex flex-col">
-            <div className="bg-spirit-900 px-6 py-4 flex justify-between items-center shrink-0">
-              <div>
-                <h3 className="text-lg font-serif font-bold text-white flex items-center">
-                  <FileText className="w-4 h-4 mr-2 text-accent-500" />{" "}
-                  Consultation Request
-                </h3>
-                {consultService && (
-                  <p className="text-xs text-slate-300 mt-1">
-                    Service: {consultService}
-                  </p>
-                )}
+          <div className="bg-white rounded-3xl w-full max-w-2xl relative z-10 shadow-2xl overflow-hidden animate-fade-in-up border border-slate-100 max-h-[90vh] flex flex-col">
+            <div className="bg-spirit-900 px-6 py-4 flex items-center justify-center relative shrink-0">
+              <div className="flex items-center gap-3">
+                <img
+                  src="/logo.png"
+                  alt="Site Logo"
+                  className="h-9 w-auto shrink-0"
+                />
+                <div className="text-center">
+                  <h3 className="text-lg font-serif font-bold text-white flex items-center justify-center">
+                    <FileText className="w-4 h-4 mr-2 text-accent-500" />{" "}
+                    Consultation Request
+                  </h3>
+                  {consultService && (
+                    <p className="text-xs text-slate-300 mt-1">
+                      Service: {consultService}
+                    </p>
+                  )}
+                </div>
               </div>
               <button
                 onClick={() => setIsConsultModalOpen(false)}
-                className="text-slate-400 hover:text-white transition-colors bg-white/10 hover:bg-white/20 p-1.5 rounded-full"
+                className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white transition-colors bg-white/10 hover:bg-white/20 p-1.5 rounded-full"
               >
                 <X size={18} />
               </button>
@@ -1862,13 +1756,20 @@ const Home: React.FC = () => {
                   onChange={(e) => setConsultDob(e.target.value)}
                   className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none text-slate-600"
                 />
-                <input
-                  type="tel"
-                  required
-                  placeholder="Phone Number"
+                <PhoneInput
+                  country={consultPhoneCountry}
                   value={consultPhone}
-                  onChange={(e) => setConsultPhone(e.target.value)}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
+                  onCountryChange={(c) => { setConsultPhoneCountry(c); setConsultPhoneError(""); }}
+                  onValueChange={(digits) => { setConsultPhone(digits); setConsultPhoneError(""); }}
+                  onBlurValidate={() => {
+                    if (consultPhone && !isPhoneNumberValid(consultPhoneCountry, consultPhone)) {
+                      const expected = consultPhoneCountry.lengths.join(" or ");
+                      setConsultPhoneError(`Enter a valid ${expected}-digit number for ${consultPhoneCountry.name}.`);
+                    }
+                  }}
+                  placeholder="Phone Number"
+                  required
+                  error={consultPhoneError}
                 />
                 <input
                   type="email"
@@ -1880,21 +1781,18 @@ const Home: React.FC = () => {
                 />
 
                 <div className="grid grid-cols-2 gap-4">
-                  <input
-                    type="text"
-                    required
-                    placeholder="City"
-                    value={consultCity}
-                    onChange={(e) => setConsultCity(e.target.value)}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
-                  />
-                  <input
-                    type="text"
-                    required
+                  <CountrySelect
+                    value={consultCountryObj}
+                    onChange={setConsultCountryObj}
                     placeholder="Country"
-                    value={consultCountry}
-                    onChange={(e) => setConsultCountry(e.target.value)}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
+                    required
+                  />
+                  <CitySelect
+                    countryIso2={consultCountryObj?.iso2}
+                    value={consultCity}
+                    onChange={setConsultCity}
+                    placeholder="City"
+                    required
                   />
                 </div>
 
@@ -1973,14 +1871,21 @@ const Home: React.FC = () => {
             className="absolute inset-0 bg-spirit-900/90 backdrop-blur-sm"
             onClick={() => setIsIstikharaModalOpen(false)}
           ></div>
-          <div className="bg-white rounded-3xl w-full max-w-lg relative z-10 shadow-xl border border-slate-100 max-h-[90vh] flex flex-col">
-            <div className="bg-spirit-900 px-6 py-4 flex justify-between items-center shrink-0 rounded-t-3xl">
-              <h3 className="text-lg font-serif font-bold text-white">
-                Istikhara Request
-              </h3>
+          <div className="bg-white rounded-3xl w-full max-w-2xl relative z-10 shadow-xl border border-slate-100 max-h-[90vh] flex flex-col">
+            <div className="bg-spirit-900 px-6 py-4 flex items-center justify-center relative shrink-0 rounded-t-3xl">
+              <div className="flex items-center gap-3">
+                <img
+                  src="/logo.png"
+                  alt="Site Logo"
+                  className="h-9 w-auto shrink-0"
+                />
+                <h3 className="text-lg font-serif font-bold text-white">
+                  Istikhara Request
+                </h3>
+              </div>
               <button
                 onClick={() => setIsIstikharaModalOpen(false)}
-                className="text-slate-400 hover:text-white transition-colors"
+                className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white transition-colors"
               >
                 <X size={20} />
               </button>
@@ -2010,13 +1915,20 @@ const Home: React.FC = () => {
                   required
                 />
                 <div className="grid grid-cols-2 gap-4">
-                  <input
-                    type="tel"
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-accent-500 transition"
-                    placeholder="Phone Number"
+                  <PhoneInput
+                    country={istikharaPhoneCountry}
                     value={istikharaPhone}
-                    onChange={(e) => setIstikharaPhone(e.target.value)}
+                    onCountryChange={(c) => { setIstikharaPhoneCountry(c); setIstikharaPhoneError(""); }}
+                    onValueChange={(digits) => { setIstikharaPhone(digits); setIstikharaPhoneError(""); }}
+                    onBlurValidate={() => {
+                      if (istikharaPhone && !isPhoneNumberValid(istikharaPhoneCountry, istikharaPhone)) {
+                        const expected = istikharaPhoneCountry.lengths.join(" or ");
+                        setIstikharaPhoneError(`Enter a valid ${expected}-digit number for ${istikharaPhoneCountry.name}.`);
+                      }
+                    }}
+                    placeholder="Phone Number"
                     required
+                    error={istikharaPhoneError}
                   />
                   <input
                     type="email"
@@ -2028,18 +1940,17 @@ const Home: React.FC = () => {
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-4">
-                  <input
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-accent-500 transition"
-                    placeholder="City"
-                    value={istikharaCity}
-                    onChange={(e) => setIstikharaCity(e.target.value)}
+                  <CountrySelect
+                    value={istikharaCountryObj}
+                    onChange={setIstikharaCountryObj}
+                    placeholder="Country"
                     required
                   />
-                  <input
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-accent-500 transition"
-                    placeholder="Country"
-                    value={istikharaCountry}
-                    onChange={(e) => setIstikharaCountry(e.target.value)}
+                  <CitySelect
+                    countryIso2={istikharaCountryObj?.iso2}
+                    value={istikharaCity}
+                    onChange={setIstikharaCity}
+                    placeholder="City"
                     required
                   />
                 </div>
@@ -2082,14 +1993,21 @@ const Home: React.FC = () => {
             className="absolute inset-0 bg-spirit-900/90 backdrop-blur-sm"
             onClick={() => setIsIsmeAzamModalOpen(false)}
           ></div>
-          <div className="bg-white rounded-3xl w-full max-w-lg relative z-10 shadow-xl border border-slate-100 max-h-[90vh] flex flex-col">
-            <div className="bg-spirit-900 px-6 py-4 flex justify-between items-center shrink-0 rounded-t-3xl">
-              <h3 className="text-lg font-serif font-bold text-white">
-                Ism-e-Azam Calculation
-              </h3>
+          <div className="bg-white rounded-3xl w-full max-w-2xl relative z-10 shadow-xl border border-slate-100 max-h-[90vh] flex flex-col">
+            <div className="bg-spirit-900 px-6 py-4 flex items-center justify-center relative shrink-0 rounded-t-3xl">
+              <div className="flex items-center gap-3">
+                <img
+                  src="/logo.png"
+                  alt="Site Logo"
+                  className="h-9 w-auto shrink-0"
+                />
+                <h3 className="text-lg font-serif font-bold text-white">
+                  Ism-e-Azam Calculation
+                </h3>
+              </div>
               <button
                 onClick={() => setIsIsmeAzamModalOpen(false)}
-                className="text-slate-400 hover:text-white transition-colors"
+                className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white transition-colors"
               >
                 <X size={20} />
               </button>
@@ -2119,13 +2037,20 @@ const Home: React.FC = () => {
                   required
                 />
                 <div className="grid grid-cols-2 gap-4">
-                  <input
-                    type="tel"
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-accent-500 transition"
-                    placeholder="Phone Number"
+                  <PhoneInput
+                    country={ismeAzamPhoneCountry}
                     value={ismeAzamPhone}
-                    onChange={(e) => setIsmeAzamPhone(e.target.value)}
+                    onCountryChange={(c) => { setIsmeAzamPhoneCountry(c); setIsmeAzamPhoneError(""); }}
+                    onValueChange={(digits) => { setIsmeAzamPhone(digits); setIsmeAzamPhoneError(""); }}
+                    onBlurValidate={() => {
+                      if (ismeAzamPhone && !isPhoneNumberValid(ismeAzamPhoneCountry, ismeAzamPhone)) {
+                        const expected = ismeAzamPhoneCountry.lengths.join(" or ");
+                        setIsmeAzamPhoneError(`Enter a valid ${expected}-digit number for ${ismeAzamPhoneCountry.name}.`);
+                      }
+                    }}
+                    placeholder="Phone Number"
                     required
+                    error={ismeAzamPhoneError}
                   />
                   <input
                     type="email"
@@ -2137,18 +2062,17 @@ const Home: React.FC = () => {
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-4">
-                  <input
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-accent-500 transition"
-                    placeholder="City"
-                    value={ismeAzamCity}
-                    onChange={(e) => setIsmeAzamCity(e.target.value)}
+                  <CountrySelect
+                    value={ismeAzamCountryObj}
+                    onChange={setIsmeAzamCountryObj}
+                    placeholder="Country"
                     required
                   />
-                  <input
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-accent-500 transition"
-                    placeholder="Country"
-                    value={ismeAzamCountry}
-                    onChange={(e) => setIsmeAzamCountry(e.target.value)}
+                  <CitySelect
+                    countryIso2={ismeAzamCountryObj?.iso2}
+                    value={ismeAzamCity}
+                    onChange={setIsmeAzamCity}
+                    placeholder="City"
                     required
                   />
                 </div>
@@ -2191,59 +2115,115 @@ const Home: React.FC = () => {
             className="absolute inset-0 bg-spirit-900/90 backdrop-blur-sm"
             onClick={() => setIsPrayerRequestModalOpen(false)}
           ></div>
-          <div className="bg-white rounded-3xl w-full max-w-lg relative z-10 shadow-2xl overflow-hidden animate-fade-in-up border border-slate-100 max-h-[90vh] flex flex-col">
-            <div className="bg-spirit-900 px-6 py-4 flex justify-between items-center shrink-0">
-              <div>
+          <div className="bg-white rounded-3xl w-full max-w-2xl relative z-10 shadow-2xl overflow-hidden animate-fade-in-up border border-slate-100 max-h-[90vh] flex flex-col">
+            <div className="bg-spirit-900 px-6 py-4 flex items-center justify-center relative shrink-0">
+              <div className="flex items-center gap-3">
+                <img
+                  src="/logo.png"
+                  alt="Site Logo"
+                  className="h-9 w-auto shrink-0"
+                />
                 <h3 className="text-lg font-serif font-bold text-white flex items-center">
                   <HandHeart className="w-4 h-4 mr-2 text-accent-500" /> Prayer
                   Request
                 </h3>
-                <p className="text-xs text-slate-300 mt-1">
-                  Join the Collective Prayer
-                </p>
               </div>
               <button
                 onClick={() => setIsPrayerRequestModalOpen(false)}
-                className="text-slate-400 hover:text-white transition-colors bg-white/10 hover:bg-white/20 p-1.5 rounded-full"
+                className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white transition-colors bg-white/10 hover:bg-white/20 p-1.5 rounded-full"
               >
                 <X size={18} />
               </button>
             </div>
             <div className="p-6 overflow-y-auto custom-scrollbar">
               <form onSubmit={handlePrayerRequestSubmit} className="space-y-4">
-                <input
-                  type="text"
-                  required
-                  placeholder="Full Name"
-                  value={prayerRequestName}
-                  onChange={(e) => setPrayerRequestName(e.target.value)}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
-                />
-                <input
-                  type="text"
-                  required
-                  placeholder="Mother's Name"
-                  value={prayerRequestMotherName}
-                  onChange={(e) => setPrayerRequestMotherName(e.target.value)}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
-                />
-                <input
-                  type="date"
-                  required
-                  placeholder="Date of Birth"
-                  value={prayerRequestDob}
-                  onChange={(e) => setPrayerRequestDob(e.target.value)}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none text-slate-600"
-                />
+                {/* Request Type — drives which fields below are shown/required */}
+                <div className="grid grid-cols-2 gap-3">
+                  <label
+                    className={`flex items-center gap-2 px-4 py-3 rounded-xl border cursor-pointer transition ${
+                      prayerRequestType === "self"
+                        ? "border-accent-500 bg-accent-50 text-spirit-900"
+                        : "border-slate-200 bg-slate-50 text-slate-500"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="prayerRequestType"
+                      value="self"
+                      checked={prayerRequestType === "self"}
+                      onChange={() => setPrayerRequestType("self")}
+                      className="accent-accent-500"
+                    />
+                    <HandHeart size={16} />
+                    <span className="text-sm font-bold">Pray For Me</span>
+                  </label>
+                  <label
+                    className={`flex items-center gap-2 px-4 py-3 rounded-xl border cursor-pointer transition ${
+                      prayerRequestType === "deceased"
+                        ? "border-accent-500 bg-accent-50 text-spirit-900"
+                        : "border-slate-200 bg-slate-50 text-slate-500"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="prayerRequestType"
+                      value="deceased"
+                      checked={prayerRequestType === "deceased"}
+                      onChange={() => setPrayerRequestType("deceased")}
+                      className="accent-accent-500"
+                    />
+                    <HeartCrack size={16} />
+                    <span className="text-sm font-bold">
+                      Pray For My Deceased
+                    </span>
+                  </label>
+                </div>
 
                 <div className="grid grid-cols-2 gap-4">
                   <input
-                    type="tel"
+                    type="text"
                     required
-                    placeholder="Phone Number"
-                    value={prayerRequestPhone}
-                    onChange={(e) => setPrayerRequestPhone(e.target.value)}
+                    placeholder="Enter Your Name"
+                    value={prayerRequestName}
+                    onChange={(e) => setPrayerRequestName(e.target.value)}
                     className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
+                  />
+                  <input
+                    type="text"
+                    required
+                    placeholder="Enter Your Mother's Name"
+                    value={prayerRequestMotherName}
+                    onChange={(e) => setPrayerRequestMotherName(e.target.value)}
+                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
+                  />
+                </div>
+
+                {prayerRequestType === "self" && (
+                  <input
+                    type="date"
+                    required
+                    placeholder="Date of Birth"
+                    value={prayerRequestDob}
+                    onChange={(e) => setPrayerRequestDob(e.target.value)}
+                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none text-slate-600"
+                  />
+                )}
+
+                <div className="grid grid-cols-2 gap-4">
+                  <PhoneInput
+                    country={prayerRequestPhoneCountry}
+                    value={prayerRequestPhone}
+                    onCountryChange={(c) => { setPrayerRequestPhoneCountry(c); setPrayerRequestPhoneError(""); }}
+                    onValueChange={(digits) => { setPrayerRequestPhone(digits); setPrayerRequestPhoneError(""); }}
+                    onBlurValidate={() => {
+                      if (prayerRequestPhone && !isPhoneNumberValid(prayerRequestPhoneCountry, prayerRequestPhone)) {
+                        const expected = prayerRequestPhoneCountry.lengths.join(" or ");
+                        setPrayerRequestPhoneError(`Enter a valid ${expected}-digit number for ${prayerRequestPhoneCountry.name}.`);
+                      }
+                    }}
+                    placeholder="WhatsApp Number"
+                    required
+                    error={prayerRequestPhoneError}
                   />
                   <input
                     type="email"
@@ -2256,61 +2236,54 @@ const Home: React.FC = () => {
                 </div>
 
                 <div className="grid grid-cols-2 gap-4">
-                  <input
-                    type="text"
-                    required
-                    placeholder="City"
-                    value={prayerRequestCity}
-                    onChange={(e) => setPrayerRequestCity(e.target.value)}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
-                  />
-                  <input
-                    type="text"
-                    required
+                  <CountrySelect
+                    value={prayerRequestCountryObj}
+                    onChange={setPrayerRequestCountryObj}
                     placeholder="Country"
-                    value={prayerRequestCountry}
-                    onChange={(e) => setPrayerRequestCountry(e.target.value)}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
+                    required
+                  />
+                  <CitySelect
+                    countryIso2={prayerRequestCountryObj?.iso2}
+                    value={prayerRequestCity}
+                    onChange={setPrayerRequestCity}
+                    placeholder="City"
+                    required
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-4">
+                {prayerRequestType === "self" ? (
                   <input
                     type="text"
                     required
-                    placeholder="What You Have Recited?"
-                    value={prayerRequestRecitation}
-                    onChange={(e) => setPrayerRequestRecitation(e.target.value)}
+                    placeholder="Purpose for the Pray (e.g. Health, Success)"
+                    value={prayerRequestPurpose}
+                    onChange={(e) => setPrayerRequestPurpose(e.target.value)}
                     className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
                   />
-                  <input
-                    type="number"
-                    required
-                    placeholder="Count (How many times)"
-                    value={prayerRequestRecitationCount}
-                    onChange={(e) =>
-                      setPrayerRequestRecitationCount(e.target.value)
-                    }
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
-                  />
-                </div>
-
-                <input
-                  type="text"
-                  required
-                  placeholder="Purpose (e.g. Health, Success)"
-                  value={prayerRequestPurpose}
-                  onChange={(e) => setPrayerRequestPurpose(e.target.value)}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
-                />
-                <textarea
-                  required
-                  rows={3}
-                  placeholder="Your Message or Specific Duaa..."
-                  value={prayerRequestMessage}
-                  onChange={(e) => setPrayerRequestMessage(e.target.value)}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none resize-none"
-                ></textarea>
+                ) : (
+                  <div className="grid grid-cols-2 gap-4">
+                    <input
+                      type="text"
+                      required
+                      placeholder="Marhoom / Marhooma Name"
+                      value={prayerRequestDeceasedName}
+                      onChange={(e) =>
+                        setPrayerRequestDeceasedName(e.target.value)
+                      }
+                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
+                    />
+                    <input
+                      type="text"
+                      required
+                      placeholder="Their Mother's / Father's Name"
+                      value={prayerRequestDeceasedParentName}
+                      onChange={(e) =>
+                        setPrayerRequestDeceasedParentName(e.target.value)
+                      }
+                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
+                    />
+                  </div>
+                )}
 
                 <button
                   type="submit"
@@ -2336,14 +2309,21 @@ const Home: React.FC = () => {
             className="absolute inset-0 bg-spirit-900/90 backdrop-blur-sm"
             onClick={() => setIsContactModalOpen(false)}
           ></div>
-          <div className="bg-white rounded-3xl w-full max-w-lg relative z-10 shadow-xl border border-slate-100 p-6 flex flex-col">
-            <div className="flex justify-between items-center mb-6">
-              <h3 className="text-xl font-serif font-bold text-spirit-900">
-                Contact Us
-              </h3>
+          <div className="bg-white rounded-3xl w-full max-w-xl relative z-10 shadow-xl border border-slate-100 p-6 flex flex-col">
+            <div className="flex items-center justify-center relative mb-6">
+              <div className="flex items-center gap-3">
+                <img
+                  src="/logo.png"
+                  alt="Site Logo"
+                  className="h-9 w-auto shrink-0 invert"
+                />
+                <h3 className="text-xl font-serif font-bold text-spirit-900">
+                  Contact Us
+                </h3>
+              </div>
               <button
                 onClick={() => setIsContactModalOpen(false)}
-                className="text-slate-400 hover:text-spirit-900 transition-colors"
+                className="absolute right-0 top-1/2 -translate-y-1/2 text-slate-400 hover:text-spirit-900 transition-colors"
               >
                 <X size={20} />
               </button>
@@ -2356,12 +2336,20 @@ const Home: React.FC = () => {
                 onChange={(e) => setContactEmail(e.target.value)}
                 required
               />
-              <input
-                className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-spirit-500 transition"
-                placeholder="Phone Number"
+              <PhoneInput
+                country={contactPhoneCountry}
                 value={contactPhone}
-                onChange={(e) => setContactPhone(e.target.value)}
+                onCountryChange={(c) => { setContactPhoneCountry(c); setContactPhoneError(""); }}
+                onValueChange={(digits) => { setContactPhone(digits); setContactPhoneError(""); }}
+                onBlurValidate={() => {
+                  if (contactPhone && !isPhoneNumberValid(contactPhoneCountry, contactPhone)) {
+                    const expected = contactPhoneCountry.lengths.join(" or ");
+                    setContactPhoneError(`Enter a valid ${expected}-digit number for ${contactPhoneCountry.name}.`);
+                  }
+                }}
+                placeholder="Phone Number"
                 required
+                error={contactPhoneError}
               />
               <textarea
                 className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none resize-none focus:ring-2 focus:ring-spirit-500 transition"
@@ -2394,16 +2382,23 @@ const Home: React.FC = () => {
             className="absolute inset-0 bg-spirit-900/80 backdrop-blur-sm"
             onClick={() => setIsSuccessModalOpen(false)}
           ></div>
-          <div className="bg-white rounded-3xl p-8 max-w-sm text-center relative z-10 shadow-2xl animate-bounce-slow">
+          <div
+            className="bg-white rounded-3xl p-8 max-w-lg w-full text-center relative z-10 shadow-2xl animate-bounce-slow"
+            style={{ animationDuration: '6s' }}
+          >
+            <SiteLogo className="h-16 w-56 mx-auto mb-4" />
             <div className="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
               <CircleCheck className="w-10 h-10 text-green-500" />
             </div>
             <h3 className="text-2xl font-serif font-bold text-spirit-900 mb-2">
               Request Received
             </h3>
-            <p className="text-slate-500 mb-6">
-              We have received your details. A spiritual advisor will review it
-              shortly.
+            <p className="text-black mb-6">
+              Thank you for reaching out. We have received your details, and a spiritual
+              advisor will review them shortly. We have also sent a confirmation email to
+              your inbox — if you don't see it within a few minutes, please check your
+              Spam or Junk folder and kindly mark it as "Not Spam" so our messages reach
+              you directly.
             </p>
             <button
               onClick={() => setIsSuccessModalOpen(false)}
@@ -2418,14 +2413,14 @@ const Home: React.FC = () => {
       {/* REVEAL WRAPPED IMAGE MODAL */}
       {selectedWrapProduct && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div 
-              className="absolute inset-0 bg-spirit-950/80 backdrop-blur-md" 
-              onClick={() => setSelectedWrapProduct(null)}
+          <div
+            className="absolute inset-0 bg-spirit-950/80 backdrop-blur-md"
+            onClick={() => setSelectedWrapProduct(null)}
           />
           <div className="relative bg-white rounded-[2rem] max-w-sm w-full overflow-hidden shadow-2xl border border-spirit-100 z-10 animate-scale-up">
             <div className="bg-gradient-to-br from-spirit-900 to-amber-950 p-6 text-center text-white relative">
-              <button 
-                onClick={() => setSelectedWrapProduct(null)} 
+              <button
+                onClick={() => setSelectedWrapProduct(null)}
                 className="absolute top-4 right-4 text-white/50 hover:text-white hover:bg-white/10 p-1.5 rounded-full transition"
               >
                 <X size={16} />
@@ -2436,19 +2431,19 @@ const Home: React.FC = () => {
               <h3 className="font-serif font-bold text-lg uppercase tracking-wide text-amber-100 font-serif">Premium Image Wrapped</h3>
               <p className="text-[10px] text-slate-300 mt-1 font-sans">The original high-resolution original scan remains covered</p>
             </div>
-            
+
             <div className="p-6 text-center space-y-4">
               <div className="w-28 h-28 mx-auto rounded-2xl overflow-hidden shadow-lg border border-slate-100 relative bg-slate-50">
-                <img 
-                  src={selectedWrapProduct.image} 
-                  alt={selectedWrapProduct.name} 
-                  className="w-full h-full object-cover" 
+                <img
+                  src={selectedWrapProduct.image}
+                  alt={selectedWrapProduct.name}
+                  className="w-full h-full object-cover"
                   style={{ clipPath: 'polygon(0 0, 100% 0, 100% 10%, 10% 100%, 0 100%)' }}
                 />
                 <div className="absolute inset-0 bg-gradient-to-br from-spirit-950 to-amber-950/80" style={{ clipPath: 'polygon(0 0, 100% 0, 100% 10%, 10% 100%, 0 100%)' }} />
                 <div className="absolute right-2 bottom-2 bg-amber-500 text-spirit-950 p-1 rounded-full"><Lock size={12} /></div>
               </div>
-              
+
               <div className="space-y-2">
                 <h4 className="font-sans font-bold text-gray-800 uppercase tracking-wider text-xs">{selectedWrapProduct.name}</h4>
                 <p className="text-[11px] text-gray-500 leading-relaxed max-w-xs mx-auto">
@@ -2459,7 +2454,7 @@ const Home: React.FC = () => {
                 </p>
               </div>
             </div>
-            
+
             <div className="p-4 bg-slate-50 border-t border-slate-100 flex gap-2">
               <button
                 onClick={() => setSelectedWrapProduct(null)}
@@ -2468,7 +2463,7 @@ const Home: React.FC = () => {
                 Close
               </button>
               <Link
-                to={`/product/${selectedWrapProduct.id}`}
+                to={getProductUrl(selectedWrapProduct)}
                 onClick={() => setSelectedWrapProduct(null)}
                 className="flex-1 bg-spirit-900 text-white py-2 text-xs font-bold rounded-lg text-center hover:bg-spirit-800 transition shadow-md"
               >

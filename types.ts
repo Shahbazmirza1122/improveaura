@@ -37,7 +37,9 @@ export type ElementorWidgetType =
   | 'form'
   | 'ayat'
   | 'islamic_services_bar'
-  | 'happy_clients_showcase';
+  | 'happy_clients_showcase'
+  | 'dynamic_page_articles'
+  | 'blog_posts';
 
 export interface ElementorBlock {
   id: string;
@@ -96,6 +98,14 @@ export interface ElementorBlock {
     mapZoom?: number;
     iconSymbol?: string;
     iconSize?: 'sm' | 'md' | 'lg' | 'xl';
+    // 'blog_posts' widget — either a hand-picked row of specific posts, or
+    // every published post in one category (always live-queried at render
+    // time, so newly published/edited/deleted posts reflect immediately).
+    blogPostsMode?: 'manual' | 'category';
+    blogPostCategory?: string;
+    blogPostIds?: string[];
+    blogPostsLimit?: number;
+    blogPostsHeading?: string;
     [key: string]: any;
   };
   styles: {
@@ -141,6 +151,12 @@ export interface PageSection {
     content?: string;
     isElementor?: boolean;
     elements?: ElementorBlock[];
+    // SEO (standalone pages only) — written into <head> meta tags when the page
+    // renders, never shown in the page body. See components/elementor/ElementorBuilder.tsx
+    // (editor fields) and pages/DynamicCustomPage.tsx (where they're applied).
+    metaTitle?: string;
+    metaDescription?: string;
+    metaKeywords?: string;
     [key: string]: any;
   };
 }
@@ -158,6 +174,21 @@ export interface BlogPost {
   relatedIds?: string[]; // IDs of manually selected related articles
   isLatest?: boolean;
   status?: 'published' | 'draft';
+  coverWidth?: number; // Custom display width (px) for the cover image on the article page
+  coverHeight?: number; // Custom display height (px) for the cover image on the article page
+  coverCropX?: number; // Focal crop: % of natural image width, from the left
+  coverCropY?: number; // Focal crop: % of natural image height, from the top
+  coverCropWidth?: number; // Focal crop: % of natural image width visible (controls zoom)
+  coverCropHeight?: number; // Focal crop: % of natural image height visible
+  slug?: string; // URL-friendly identifier, for SEO/display purposes
+  seoKeywords?: string; // Comma-separated focus keywords this post targets
+  featuredPages?: string[]; // pageTarget values (e.g. "/p/aura-emotional-detox", "/menu/<id>") this post should appear on
+  tags?: string[]; // Topic tags — shown on the article and fed into its SEO keywords/schema
+  metaTitle?: string; // SEO <title> override (falls back to the post title)
+  metaDescription?: string; // SEO meta description override (falls back to the excerpt)
+  canonicalUrl?: string; // Optional canonical URL override, for syndicated/duplicate content
+  ogImage?: string; // Social share image override (falls back to imageUrl)
+  noindex?: boolean; // Hide this post from search engines (adds a noindex,nofollow robots tag)
 }
 
 export interface Service {

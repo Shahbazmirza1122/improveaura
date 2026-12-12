@@ -30,6 +30,8 @@ import {
   getNextPositionDown
 } from '../data/storeSettings';
 import { Product } from '../data/products';
+import { getProductUrl } from '../lib/slug';
+import { formatPrice } from '../lib/pricing';
 
 interface ProductCountdownsManagerProps {
   products: Product[];
@@ -314,9 +316,9 @@ export const ProductCountdownsManager: React.FC<ProductCountdownsManagerProps> =
                       </h3>
 
                       <div className="flex items-baseline gap-2 mt-0.5">
-                        <span className="text-sm font-bold text-spirit-900">{cd.discountPrice || targetProduct?.price}</span>
+                        <span className="text-sm font-bold text-spirit-900">{formatPrice(cd.discountPrice || targetProduct?.price, targetProduct?.currency)}</span>
                         {cd.originalPrice && cd.originalPrice !== cd.discountPrice && (
-                          <span className="text-xs text-slate-400 line-through">{cd.originalPrice}</span>
+                          <span className="text-xs text-slate-400 line-through">{formatPrice(cd.originalPrice, targetProduct?.currency)}</span>
                         )}
                         <span className="text-[11px] text-slate-500 hidden sm:inline ml-2 truncate max-w-xs">
                           {cd.urgencyText}
@@ -394,7 +396,7 @@ export const ProductCountdownsManager: React.FC<ProductCountdownsManagerProps> =
                     <div className="flex items-center gap-1.5 ml-auto sm:ml-0">
                       {targetProduct && (
                         <Link
-                          to={`/product/${targetProduct.id}`}
+                          to={getProductUrl(targetProduct)}
                           target="_blank"
                           title="View live on Product Page"
                           className="p-2 text-slate-500 hover:text-spirit-900 hover:bg-slate-100 rounded-lg transition"
@@ -508,7 +510,7 @@ export const ProductCountdownsManager: React.FC<ProductCountdownsManagerProps> =
                     <option value="all">★ All Products (Universal Deal)</option>
                     {products.map(p => (
                       <option key={p.id} value={p.id}>
-                        #{p.id} — {p.name} ({p.price})
+                        #{p.id} — {p.name} ({formatPrice(p.price, p.currency)})
                       </option>
                     ))}
                   </select>

@@ -20,12 +20,13 @@ export function useSpeech() {
     };
   }, []);
 
-  const speak = useCallback((text: string, opts?: { rate?: number; pitch?: number }) => {
+  const speak = useCallback((text: string, opts?: { rate?: number; pitch?: number; lang?: string }) => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text) return;
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.rate = opts?.rate ?? 0.95;
     utterance.pitch = opts?.pitch ?? 1;
+    if (opts?.lang) utterance.lang = opts.lang;
     utterance.onstart = () => {
       setIsSpeaking(true);
       setIsPaused(false);

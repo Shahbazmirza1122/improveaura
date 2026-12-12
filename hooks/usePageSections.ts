@@ -18,7 +18,26 @@ export function usePageSections(pageTarget: string) {
         if (localData) {
           const parsed = JSON.parse(localData);
           if (Array.isArray(parsed)) {
-            combinedSections = parsed;
+            combinedSections = parsed.map((s: any) => {
+              if (s?.config?.elements && Array.isArray(s.config.elements)) {
+                const deduped = s.config.elements.filter((el: any, idx: number, arr: any[]) => {
+                  if (el.type === 'button') {
+                    const prev = arr[idx - 1];
+                    if (
+                      prev &&
+                      prev.type === 'button' &&
+                      (prev.data?.buttonText || '').trim() === (el.data?.buttonText || '').trim() &&
+                      (prev.data?.buttonLink || '').trim() === (el.data?.buttonLink || '').trim()
+                    ) {
+                      return false;
+                    }
+                  }
+                  return true;
+                });
+                return { ...s, config: { ...s.config, elements: deduped } };
+              }
+              return s;
+            });
           }
         }
       } catch (err) {
@@ -52,10 +71,26 @@ export function usePageSections(pageTarget: string) {
             } as PageSection;
           });
 
-          // Merge Supabase with localStorage (prefer latest or unique IDs)
+          // Merge Supabase with localStorage. Supabase is the source of truth: its rows
+          // go in first, and once it has ANY row for a given pageTarget, that pageTarget
+          // is considered fully "owned" by the server — a leftover local-cache entry for
+          // the SAME pageTarget is dropped even if its id/title/content no longer match
+          // (e.g. the admin deleted and republished a page under a new id/title — the old
+          // cached copy would otherwise keep rendering a second, stale version stacked
+          // below the real one). A local entry is only kept as a genuine offline fallback
+          // when the server has no row at all yet for that pageTarget.
           const map = new Map<string, PageSection>();
-          combinedSections.forEach(s => map.set(s.id, s));
-          mapped.forEach(s => map.set(s.id, s));
+          const pageTargetsFromServer = new Set(mapped.map(s => (s.pageTarget || '').trim().toLowerCase()));
+
+          mapped.forEach(s => {
+            map.set(s.id, s);
+          });
+          combinedSections.forEach(s => {
+            if (map.has(s.id)) return;
+            const target = (s.pageTarget || '').trim().toLowerCase();
+            if (pageTargetsFromServer.has(target)) return;
+            map.set(s.id, s);
+          });
           combinedSections = Array.from(map.values());
 
           // Keep localStorage up to date

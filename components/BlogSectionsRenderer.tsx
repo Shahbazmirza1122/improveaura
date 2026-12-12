@@ -1,7 +1,7 @@
 import React from 'react';
 import { motion } from 'motion/react';
 import { Link } from 'react-router-dom';
-import { Book, ArrowRight, Calendar, User } from 'lucide-react';
+import { Book, ArrowRight, Calendar, User, Sparkles } from 'lucide-react';
 import { BlogPost } from '../types';
 
 interface BlogSectionsRendererProps {
@@ -13,7 +13,7 @@ export const BlogSectionsRenderer: React.FC<BlogSectionsRendererProps> = ({ sect
   return (
     <div className="space-y-16">
       {sections.map(section => {
-        let sectionPosts = [];
+        let sectionPosts: BlogPost[] = [];
         
         if (section.config.specificPostIds && section.config.specificPostIds.length > 0) {
             // Explicitly requested posts override everything else
@@ -81,42 +81,62 @@ export const BlogSectionsRenderer: React.FC<BlogSectionsRendererProps> = ({ sect
         };
 
         const renderGrid = (cols: number) => {
-           let gridClass = "grid grid-cols-1 gap-6 place-items-center px-4 md:px-0";
-           if (cols === 2) gridClass = "grid grid-cols-1 md:grid-cols-2 gap-6 place-items-center max-w-4xl mx-auto px-4 md:px-0";
-           if (cols >= 3) gridClass = "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 place-items-center max-w-6xl mx-auto px-4 md:px-0";
-           if (cols >= 4) gridClass = "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 place-items-center max-w-7xl mx-auto px-4 md:px-0";
+           // Balanced layout when only 1 post exists: center it smoothly
+           if (sectionPosts.length === 1) {
+              return (
+                <div className="flex justify-center items-center px-4 w-full">
+                  <PostCard post={sectionPosts[0]} />
+                </div>
+              );
+           }
+
+           // Balanced layout when 2 posts exist: 2 columns centered
+           if (sectionPosts.length === 2 || cols === 2) {
+              return (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-7 place-items-center max-w-4xl mx-auto px-4 md:px-0">
+                  {sectionPosts.map(post => <PostCard key={post.id} post={post} />)}
+                </div>
+              );
+           }
+
+           let gridClass = "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-7 place-items-center max-w-6xl mx-auto px-4 md:px-0";
+           if (cols >= 4) {
+              gridClass = "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 place-items-center max-w-7xl mx-auto px-4 md:px-0";
+           }
 
            return (
                <div className={gridClass}>
                  {sectionPosts.map(post => <PostCard key={post.id} post={post} />)}
                </div>
            );
-        }
+        };
 
         const renderMarquee = (direction: 'left' | 'right') => {
            return (
              <div className="relative overflow-hidden w-full py-4 flex flex-nowrap" style={{ maskImage: 'linear-gradient(to right, transparent, black 10%, black 90%, transparent)' }}>
                  <motion.div 
-                    className="flex space-x-8 whitespace-nowrap min-w-max"
+                    className="flex space-x-7 whitespace-nowrap min-w-max"
                     animate={{ x: direction === 'left' ? [0, -1000] : [-1000, 0] }}
                     transition={{ repeat: Infinity, ease: "linear", duration: 30 }}
                  >
                     {/* Duplicate list for infinite scroll feel */}
                     {[...sectionPosts, ...sectionPosts, ...sectionPosts].map((post, idx) => (
-                       <div key={`${post.id}-${idx}`} className="w-[300px] shrink-0">
+                       <div key={`${post.id}-${idx}`} className="w-[320px] shrink-0">
                           <PostCard post={post} />
                        </div>
                     ))}
                  </motion.div>
              </div>
            );
-        }
+        };
 
         const renderSlider = () => {
            return (
-             <div className="flex overflow-x-auto space-x-6 pb-8 px-4 max-w-7xl mx-auto snap-x snap-mandatory py-4 hide-scrollbar">
+             <div className="flex overflow-x-auto space-x-6 pb-6 px-4 max-w-7xl mx-auto snap-x snap-mandatory py-2 hide-scrollbar">
                  {sectionPosts.map(post => (
-                    <PostCard key={post.id} post={post} />
+                    <div key={post.id} className="w-[320px] sm:w-[350px] shrink-0 snap-center">
+                      <PostCard post={post} />
+                    </div>
                  ))}
              </div>
            );
@@ -127,38 +147,47 @@ export const BlogSectionsRenderer: React.FC<BlogSectionsRendererProps> = ({ sect
             const others = sectionPosts.slice(1);
             return (
                 <div>
-                   <div className="mb-12 animate-fade-in text-left">
-                        <div className="bg-white rounded-2xl overflow-hidden shadow-xl hover:shadow-2xl transition-shadow duration-300 border border-spirit-100 group lg:h-[350px]">
+                   <div className="mb-10 animate-fade-in text-left">
+                        <div className="bg-white rounded-2xl overflow-hidden shadow-lg hover:shadow-xl transition-shadow duration-300 border border-slate-200/80 group lg:h-[350px]">
                             <div className="flex flex-col lg:flex-row h-full">
-                                <div className="h-64 lg:h-full lg:w-2/5 overflow-hidden">
+                                <div className="h-64 lg:h-full lg:w-2/5 overflow-hidden relative">
                                     <Link to={`/blog/${latest.id}`}>
                                         <img 
                                             src={latest.imageUrl || "https://images.unsplash.com/photo-1542838132-92c53300491e"} 
                                             alt={latest.title} 
                                             className="w-full h-full object-cover transform group-hover:scale-105 transition-transform duration-700"
                                         />
+                                        <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent opacity-50" />
+                                        <span className="absolute top-3 left-3 bg-[#9e164a] text-white px-3 py-1 rounded-full font-bold text-[11px] uppercase tracking-wider shadow-sm">
+                                          Featured
+                                        </span>
                                     </Link>
                                 </div>
-                                <div className="p-8 flex flex-col lg:w-3/5">
-                                    <div className="flex items-center text-sm text-spirit-500 mb-3 space-x-4">
-                                        <span className="bg-spirit-100 text-spirit-800 px-3 py-1 rounded-full font-bold text-xs uppercase tracking-wide">Featured</span>
-                                        <span className="hidden sm:flex items-center"><Calendar size={14} className="mr-1" /> {latest.date}</span>
+                                <div className="p-7 flex flex-col lg:w-3/5">
+                                    <div className="flex items-center text-xs text-slate-400 mb-2 space-x-3">
+                                        <span className="bg-accent-50 text-[#9e164a] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider text-[10px]">
+                                          {latest.category || "Wisdom"}
+                                        </span>
+                                        <span className="flex items-center gap-1">
+                                          <Calendar size={13} className="text-[#9e164a]" />
+                                          {latest.date}
+                                        </span>
                                     </div>
                                     <Link to={`/blog/${latest.id}`} className="block">
-                                        <h2 className="text-2xl font-serif font-bold text-gray-900 mb-2 group-hover:text-spirit-600 transition-colors line-clamp-2">
-                                        {latest.title}
+                                        <h2 className="text-2xl font-serif font-bold text-gray-900 mb-2 group-hover:text-[#9e164a] transition-colors line-clamp-2">
+                                          {latest.title}
                                         </h2>
                                     </Link>
-                                    <p className="text-gray-700 text-base mb-4 leading-relaxed line-clamp-4 flex-grow font-light">
+                                    <p className="text-slate-600 text-sm mb-4 leading-relaxed line-clamp-3 flex-grow font-light">
                                         {latest.excerpt}
                                     </p>
                                     <div className="flex items-center justify-between mt-auto pt-4 border-t border-slate-100">
-                                        <div className="flex items-center text-sm text-gray-500">
-                                        <User size={16} className="mr-2" />
-                                        {latest.author}
+                                        <div className="flex items-center text-xs text-slate-500">
+                                          <User size={14} className="mr-1.5 text-slate-400" />
+                                          {latest.author || "Admin"}
                                         </div>
-                                        <Link to={`/blog/${latest.id}`} className="text-spirit-600 font-bold hover:text-spirit-800 flex items-center transition-colors text-sm">
-                                        Read <ArrowRight size={16} className="ml-2" />
+                                        <Link to={`/blog/${latest.id}`} className="text-[#9e164a] font-bold hover:text-accent-800 flex items-center transition-colors text-xs gap-1">
+                                          Read Story <ArrowRight size={14} />
                                         </Link>
                                     </div>
                                 </div>
@@ -168,7 +197,7 @@ export const BlogSectionsRenderer: React.FC<BlogSectionsRendererProps> = ({ sect
                     {others.length > 0 && renderGrid(section.config.columns || 3)}
                 </div>
             );
-        }
+        };
 
         const getContainerClass = () => {
              let cols = section.config.columns || 3;
@@ -185,12 +214,18 @@ export const BlogSectionsRenderer: React.FC<BlogSectionsRendererProps> = ({ sect
         const maxWClass = getContainerClass();
 
         return (
-            <section key={section.id} className={`${section.config.spacing || 'mb-12'}`}>
+            <section key={section.id} className={`${section.config.spacing || 'mb-14'} w-full`}>
                 {(section.title || section.subtitle) && (
-                    <div className={`${maxWClass} mb-10 px-4 md:px-0`}>
+                    <div className={`${maxWClass} mb-10 text-center px-4 md:px-0`}>
+                        {/* Elegant Decorative Pill */}
+                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-accent-50/80 border border-accent-200/60 text-[#9e164a] text-xs font-bold uppercase tracking-wider mb-2.5 shadow-xs">
+                            <Sparkles size={12} className="text-[#9e164a]" />
+                            <span>Community &amp; Spiritual Updates</span>
+                        </div>
+
                         {section.title && (
                             <motion.h2 
-                                className={`font-bold font-serif text-spirit-900 mb-4 ${section.config.headingAlignment || 'text-center'} ${section.config.headingSize || 'text-3xl sm:text-4xl'}`}
+                                className={`font-serif font-bold text-spirit-900 mb-2.5 tracking-wide uppercase ${section.config.headingAlignment || 'text-center'} ${section.config.headingSize || 'text-2xl sm:text-3xl lg:text-4xl'} leading-tight`}
                                 {...(getAnimationProps(section.config.headingAnimation || 'fade-in-up') as any)}
                             >
                                 {section.title}
@@ -198,13 +233,16 @@ export const BlogSectionsRenderer: React.FC<BlogSectionsRendererProps> = ({ sect
                         )}
                         {section.subtitle && (
                             <motion.p 
-                                className={`text-gray-600 ${section.config.textAlignment || 'text-center'} ${(section.config.textAlignment || 'text-center') === 'text-center' ? 'mx-auto' : (section.config.textAlignment || 'text-center') === 'text-right' ? 'ml-auto' : 'mr-auto'}`}
+                                className={`text-slate-600 text-xs sm:text-sm font-light leading-relaxed max-w-xl ${section.config.textAlignment || 'text-center'} ${(section.config.textAlignment || 'text-center') === 'text-center' ? 'mx-auto' : (section.config.textAlignment || 'text-center') === 'text-right' ? 'ml-auto' : 'mr-auto'}`}
                                 style={{ width: `${section.config.subtitleWidth || 100}%` }}
                                 {...(getAnimationProps(section.config.textAnimation || section.config.headingAnimation || 'fade-in-up') as any)}
                             >
                                 {section.subtitle}
                             </motion.p>
                         )}
+
+                        {/* Subtle Accent Line */}
+                        <div className="w-12 h-0.5 bg-[#9e164a] rounded-full mx-auto mt-3.5" />
                     </div>
                 )}
 
@@ -215,22 +253,24 @@ export const BlogSectionsRenderer: React.FC<BlogSectionsRendererProps> = ({ sect
                 {section.config.layoutType === 'featured' && renderFeatured()}
 
                 {section.config.buttonText && section.config.buttonUrl && (
-                    <div className={`${maxWClass} mt-12 flex ${section.config.buttonAlignment || 'justify-center'} w-full px-4 md:px-0`}>
+                    <div className={`${maxWClass} mt-10 flex ${section.config.buttonAlignment || 'justify-center'} w-full px-4 md:px-0`}>
                         {section.config.buttonUrl.startsWith('http') ? (
                           <a 
                               href={section.config.buttonUrl} 
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="bg-spirit-600 text-white px-8 py-3 rounded-full font-bold shadow-md hover:bg-spirit-700 hover:shadow-lg transition-all duration-300 transform hover:-translate-y-1 flex items-center"
+                              className="bg-[#9e164a] hover:bg-[#7d1139] text-white px-8 py-3 rounded-full text-xs font-bold uppercase tracking-wider shadow-md hover:shadow-lg transition-all duration-300 transform hover:-translate-y-0.5 flex items-center gap-2"
                           >
-                              {section.config.buttonText}
+                              <span>{section.config.buttonText}</span>
+                              <ArrowRight size={14} />
                           </a>
                         ) : (
                           <Link 
                               to={section.config.buttonUrl} 
-                              className="bg-spirit-600 text-white px-8 py-3 rounded-full font-bold shadow-md hover:bg-spirit-700 hover:shadow-lg transition-all duration-300 transform hover:-translate-y-1 flex items-center"
+                              className="bg-[#9e164a] hover:bg-[#7d1139] text-white px-8 py-3 rounded-full text-xs font-bold uppercase tracking-wider shadow-md hover:shadow-lg transition-all duration-300 transform hover:-translate-y-0.5 flex items-center gap-2"
                           >
-                              {section.config.buttonText}
+                              <span>{section.config.buttonText}</span>
+                              <ArrowRight size={14} />
                           </Link>
                         )}
                     </div>
@@ -246,28 +286,58 @@ export const BlogSectionsRenderer: React.FC<BlogSectionsRendererProps> = ({ sect
 const PostCard = ({ post }: { post: BlogPost }) => (
   <Link
     to={`/blog/${post.id}`}
-    className="w-full mx-auto max-w-[420px] shrink-0 bg-white rounded-3xl border border-spirit-100 shadow-lg hover:shadow-xl transition-all duration-300 flex flex-col h-[450px] group relative mt-4"
+    className="w-full max-w-[360px] bg-white rounded-2xl border border-gray-200/90 shadow-xs hover:shadow-xl hover:-translate-y-1.5 transition-all duration-300 flex flex-col group overflow-hidden"
   >
-      <div className="h-56 relative overflow-hidden shrink-0 rounded-t-3xl border-b border-spirit-50">
-        <img
-          src={post.imageUrl || "https://images.unsplash.com/photo-1542838132-92c53300491e"}
-          alt={post.title}
-          className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110"
-        />
-      </div>
-      <span className="absolute top-0 right-6 -translate-y-1/2 bg-white/95 backdrop-blur-sm px-5 py-2 rounded-full text-xs font-bold uppercase tracking-wider text-spirit-800 shadow-md z-10 border-2 border-spirit-900">
+    {/* Image Container with Elegant Category Badge */}
+    <div className="h-52 relative overflow-hidden bg-slate-100 shrink-0">
+      <img
+        src={post.imageUrl || "https://images.unsplash.com/photo-1542838132-92c53300491e"}
+        alt={post.title}
+        className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+      />
+      <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent opacity-60 group-hover:opacity-40 transition-opacity" />
+      
+      {/* Category Pill (Clean glassmorphic badge inside top-right) */}
+      <span className="absolute top-3 right-3 bg-white/95 backdrop-blur-md px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider text-spirit-900 shadow-sm border border-white/70">
         {post.category || "Wisdom"}
       </span>
-      <div className="p-6 flex flex-col flex-grow text-left">
-          <h3 className="text-xl font-serif text-spirit-900 mb-2 line-clamp-2 uppercase">
-            {post.title}
-          </h3>
-          <p className="text-gray-600 text-sm mb-4 line-clamp-3 flex-grow">
-            {post.excerpt}
-          </p>
-          <div className="mt-auto flex items-center justify-center py-3 bg-slate-50 rounded-xl text-spirit-800 text-sm font-semibold group-hover:bg-spirit-800 group-hover:text-white transition-colors duration-300">
-             <Book className="w-4 h-4 mr-2" /> Read Article <ArrowRight className="w-4 h-4 ml-1 group-hover:translate-x-1 transition-transform" />
-          </div>
+    </div>
+
+    {/* Content Container */}
+    <div className="p-5 sm:p-6 flex flex-col flex-grow text-left">
+      {/* Meta Date & Author */}
+      <div className="flex items-center gap-2 text-slate-400 text-xs mb-2">
+        <Calendar size={13} className="text-[#9e164a]" />
+        <span>
+          {post.date
+            ? new Date(post.date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+            : "Recent"}
+        </span>
+        {post.author && (
+          <>
+            <span className="text-slate-300">•</span>
+            <span className="truncate max-w-[130px]">{post.author}</span>
+          </>
+        )}
       </div>
+
+      {/* Title */}
+      <h3 className="text-lg font-serif font-bold text-gray-900 group-hover:text-[#9e164a] transition-colors leading-snug line-clamp-2 mb-2">
+        {post.title}
+      </h3>
+
+      {/* Excerpt */}
+      <p className="text-slate-600 text-xs sm:text-sm leading-relaxed line-clamp-3 mb-4 flex-grow font-light">
+        {post.excerpt || "Explore spiritual insights, blessed wazaif, and community prayer guidance..."}
+      </p>
+
+      {/* Bottom Action CTA */}
+      <div className="mt-auto pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-[#9e164a]">
+        <span className="group-hover:translate-x-0.5 transition-transform">Read Details</span>
+        <div className="w-7 h-7 rounded-full bg-accent-50 text-[#9e164a] flex items-center justify-center group-hover:bg-[#9e164a] group-hover:text-white transition-all shadow-xs">
+          <ArrowRight size={13} className="group-hover:translate-x-0.5 transition-transform" />
+        </div>
+      </div>
+    </div>
   </Link>
 );

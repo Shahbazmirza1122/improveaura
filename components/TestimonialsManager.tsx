@@ -9,13 +9,18 @@ import {
   AlertCircle,
   MessageSquareQuote,
   Check,
+  Link2,
+  ClipboardCheck,
 } from 'lucide-react';
 import {
   TestimonialItem,
   getStoredTestimonials,
   saveStoredTestimonials,
+  TESTIMONIAL_SHARE_PATH,
 } from '../data/testimonialsData';
 import { supabase } from '../lib/supabase';
+import { adminDb } from '../lib/adminAuth';
+import { useAdminSession } from '../context/AdminSessionContext';
 
 interface TestimonialsManagerProps {
   onNotification?: (msg: string) => void;
@@ -29,19 +34,24 @@ const emptyForm = {
   imageUrl: '',
   quote: '',
   rating: 5,
-  status: 'active' as 'active' | 'inactive',
+  status: 'active' as 'active' | 'inactive' | 'pending',
 };
+
+type StatusFilter = 'all' | 'pending' | 'active' | 'inactive';
 
 export const TestimonialsManager: React.FC<TestimonialsManagerProps> = ({ onNotification }) => {
   const [testimonials, setTestimonials] = useState<TestimonialItem[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [linkCopied, setLinkCopied] = useState(false);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [formError, setFormError] = useState<string | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<{ id: string; name: string } | null>(null);
+  const session = useAdminSession();
 
   useEffect(() => {
     loadData();
@@ -69,7 +79,7 @@ export const TestimonialsManager: React.FC<TestimonialsManagerProps> = ({ onNoti
           service: t.service || '',
           quote: t.quote || '',
           rating: t.rating ?? 5,
-          status: t.status === 'inactive' ? 'inactive' : 'active',
+          status: t.status === 'pending' ? 'pending' : t.status === 'inactive' ? 'inactive' : 'active',
           createdAt: t.created_at,
         }));
         setTestimonials(mapped);
@@ -154,33 +164,21 @@ export const TestimonialsManager: React.FC<TestimonialsManagerProps> = ({ onNoti
 
     // 2. Best-effort sync to Supabase.
     try {
+      if (!session) throw new Error('Please log in again.');
+      const row = {
+        name: payload.name,
+        role: payload.role,
+        location: payload.location,
+        service: payload.service,
+        image_url: payload.imageUrl,
+        quote: payload.quote,
+        rating: payload.rating,
+        status: payload.status,
+      };
       if (editingId) {
-        await supabase
-          .from('testimonials')
-          .update({
-            name: payload.name,
-            role: payload.role,
-            location: payload.location,
-            service: payload.service,
-            image_url: payload.imageUrl,
-            quote: payload.quote,
-            rating: payload.rating,
-            status: payload.status,
-          })
-          .eq('id', editingId);
+        await adminDb.update('testimonials', editingId, row, session.token);
       } else {
-        await supabase.from('testimonials').insert([
-          {
-            name: payload.name,
-            role: payload.role,
-            location: payload.location,
-            service: payload.service,
-            image_url: payload.imageUrl,
-            quote: payload.quote,
-            rating: payload.rating,
-            status: payload.status,
-          },
-        ]);
+        await adminDb.insert('testimonials', [row], session.token);
       }
     } catch (err) {
       console.warn('Could not sync testimonial to Supabase (saved locally):', err);
@@ -201,7 +199,8 @@ export const TestimonialsManager: React.FC<TestimonialsManagerProps> = ({ onNoti
       window.dispatchEvent(new CustomEvent('testimonials-updated', { detail: updated }));
     }
     try {
-      await supabase.from('testimonials').delete().eq('id', id);
+      if (!session) throw new Error('Please log in again.');
+      await adminDb.remove('testimonials', id, session.token);
     } catch (e) {
       console.warn('Could not delete testimonial from Supabase:', e);
     }
@@ -209,12 +208,46 @@ export const TestimonialsManager: React.FC<TestimonialsManagerProps> = ({ onNoti
     setDeleteConfirm(null);
   };
 
-  const filtered = testimonials.filter(
-    (t) =>
-      t.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      t.quote.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      t.location.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const handleApprove = async (t: TestimonialItem) => {
+    const updated = testimonials.map((item) =>
+      item.id === t.id ? { ...item, status: 'active' as const } : item
+    );
+    setTestimonials(updated);
+    saveStoredTestimonials(updated);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('testimonials-updated', { detail: updated }));
+    }
+    try {
+      if (!session) throw new Error('Please log in again.');
+      await adminDb.update('testimonials', t.id, { status: 'active' }, session.token);
+    } catch (e) {
+      console.warn('Could not approve testimonial in Supabase:', e);
+    }
+    notify(`${t.name}'s testimonial is now live on the website!`);
+  };
+
+  const handleCopyShareLink = async () => {
+    if (typeof window === 'undefined') return;
+    const url = `${window.location.origin}${TESTIMONIAL_SHARE_PATH}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setLinkCopied(true);
+      setTimeout(() => setLinkCopied(false), 2000);
+    } catch (e) {
+      console.warn('Could not copy link:', e);
+    }
+  };
+
+  const pendingCount = testimonials.filter((t) => t.status === 'pending').length;
+
+  const filtered = testimonials
+    .filter((t) => statusFilter === 'all' || t.status === statusFilter)
+    .filter(
+      (t) =>
+        t.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        t.quote.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        t.location.toLowerCase().includes(searchTerm.toLowerCase())
+    );
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -233,17 +266,42 @@ export const TestimonialsManager: React.FC<TestimonialsManagerProps> = ({ onNoti
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={openAdd}
-            className="inline-flex items-center gap-2 bg-spirit-900 hover:bg-spirit-800 text-white font-bold text-xs sm:text-sm py-2.5 px-5 rounded-xl shadow-sm transition shrink-0"
-          >
-            <Plus size={17} strokeWidth={2.5} />
-            <span>+ Add Testimonial</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleCopyShareLink}
+              title="Copy the link customers use to submit their own testimonial"
+              className="inline-flex items-center gap-2 bg-white hover:bg-gray-50 text-spirit-900 border border-gray-200 font-bold text-xs sm:text-sm py-2.5 px-4 rounded-xl shadow-xs transition"
+            >
+              {linkCopied ? (
+                <>
+                  <ClipboardCheck size={16} className="text-emerald-600" />
+                  <span>Link Copied!</span>
+                </>
+              ) : (
+                <>
+                  <Link2 size={16} />
+                  <span>Copy Customer Link</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={openAdd}
+              className="inline-flex items-center gap-2 bg-spirit-900 hover:bg-spirit-800 text-white font-bold text-xs sm:text-sm py-2.5 px-5 rounded-xl shadow-sm transition"
+            >
+              <Plus size={17} strokeWidth={2.5} />
+              <span>+ Add Testimonial</span>
+            </button>
+          </div>
         </div>
 
-        <div className="mt-5">
+        <p className="text-[11px] text-slate-400 mt-3 -mb-1">
+          Share the "Copy Customer Link" with clients via WhatsApp or email — they fill in
+          their own details, and it appears below for your review once submitted.
+        </p>
+
+        <div className="mt-5 flex flex-col sm:flex-row sm:items-center gap-3">
           <div className="relative w-full sm:w-80">
             <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
@@ -253,6 +311,32 @@ export const TestimonialsManager: React.FC<TestimonialsManagerProps> = ({ onNoti
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-gray-200 bg-gray-50 focus:bg-white focus:ring-2 focus:ring-spirit-500 outline-none"
             />
+          </div>
+
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {([
+              { key: 'all', label: 'All' },
+              { key: 'pending', label: `Pending Review${pendingCount > 0 ? ` (${pendingCount})` : ''}` },
+              { key: 'active', label: 'Active' },
+              { key: 'inactive', label: 'Inactive' },
+            ] as { key: StatusFilter; label: string }[]).map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setStatusFilter(tab.key)}
+                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${
+                  statusFilter === tab.key
+                    ? tab.key === 'pending'
+                      ? 'bg-amber-500 text-white'
+                      : 'bg-spirit-900 text-white'
+                    : tab.key === 'pending' && pendingCount > 0
+                    ? 'bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100'
+                    : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
         </div>
       </div>
@@ -279,7 +363,11 @@ export const TestimonialsManager: React.FC<TestimonialsManagerProps> = ({ onNoti
           {filtered.map((t) => (
             <div
               key={t.id}
-              className="bg-white rounded-2xl border border-gray-200 hover:border-spirit-300 shadow-xs hover:shadow-md transition-all duration-200 p-5 flex flex-col justify-between"
+              className={`bg-white rounded-2xl border shadow-xs hover:shadow-md transition-all duration-200 p-5 flex flex-col justify-between ${
+                t.status === 'pending'
+                  ? 'border-amber-300 bg-amber-50/30'
+                  : 'border-gray-200 hover:border-spirit-300'
+              }`}
             >
               <div>
                 <div className="flex items-start justify-between gap-3">
@@ -299,10 +387,12 @@ export const TestimonialsManager: React.FC<TestimonialsManagerProps> = ({ onNoti
                           className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                             t.status === 'active'
                               ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : t.status === 'pending'
+                              ? 'bg-amber-100 text-amber-700 border border-amber-300'
                               : 'bg-gray-100 text-gray-500 border border-gray-200'
                           }`}
                         >
-                          {t.status === 'active' ? 'Active' : 'Inactive'}
+                          {t.status === 'active' ? 'Active' : t.status === 'pending' ? 'Pending Review' : 'Inactive'}
                         </span>
                       </div>
                       <h3 className="font-serif font-bold text-base text-gray-950 mt-1">{t.name}</h3>
@@ -314,6 +404,16 @@ export const TestimonialsManager: React.FC<TestimonialsManagerProps> = ({ onNoti
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
+                    {t.status === 'pending' && (
+                      <button
+                        type="button"
+                        onClick={() => handleApprove(t)}
+                        title="Approve and publish to the website"
+                        className="p-1.5 text-emerald-600 hover:text-white hover:bg-emerald-600 bg-emerald-50 rounded-lg transition"
+                      >
+                        <Check size={15} />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => openEdit(t)}
@@ -505,6 +605,7 @@ export const TestimonialsManager: React.FC<TestimonialsManagerProps> = ({ onNoti
                     className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 bg-white focus:ring-2 focus:ring-spirit-500 outline-none font-medium"
                   >
                     <option value="active">Active (Visible)</option>
+                    <option value="pending">Pending Review (Hidden)</option>
                     <option value="inactive">Inactive (Hidden)</option>
                   </select>
                 </div>

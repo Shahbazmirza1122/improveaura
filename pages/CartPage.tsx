@@ -1,15 +1,26 @@
 
 import React, { useState, useEffect } from 'react';
-import { useCart } from '../context/CartContext';
+import { useCart, cartItemKey } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
-import { Trash2, Plus, Minus, ArrowRight, ShoppingBag, Lock, CircleCheck, Loader2, LogIn, CreditCard, ShieldCheck, Ticket, X, Smartphone, Mail } from 'lucide-react';
+import { Trash2, Plus, Minus, ArrowRight, ShoppingBag, Lock, CircleCheck, Loader2, LogIn, CreditCard, ShieldCheck, Ticket, X, Smartphone, Mail, ShieldAlert, UploadCloud, Image as ImageIcon, Check, Coins } from 'lucide-react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { submitToGoogleSheet, sendOrderEmail } from '../services/sheetService';
 import { supabase } from '../lib/supabase';
+import { formatPrice } from '../lib/pricing';
+import {
+  COIN_NAME,
+  CoinSettings,
+  fetchCoinSettings,
+  coinsToAmount,
+  maxRedeemableCoins,
+  computeCoinsEarned,
+  creditCoinsForOrder,
+} from '../lib/coins';
 
 const CartPage: React.FC = () => {
   const { cart, removeFromCart, updateQuantity, cartTotal, clearCart } = useCart();
-  const { user, isAuthenticated, refreshPurchasedProducts } = useAuth();
+  const cartCurrency = cart[0]?.currency || 'USD';
+  const { user, isAuthenticated, refreshPurchasedProducts, coinBalance, refreshCoinBalance } = useAuth();
   const [isCheckout, setIsCheckout] = useState(false);
   const location = useLocation();
   
@@ -35,9 +46,24 @@ const CartPage: React.FC = () => {
   const [couponError, setCouponError] = useState('');
   const [isVerifyingCoupon, setIsVerifyingCoupon] = useState(false);
 
+  // Noor Coins redemption state
+  const [coinSettings, setCoinSettings] = useState<CoinSettings>({});
+  const [coinsToRedeem, setCoinsToRedeem] = useState(0);
+
+  useEffect(() => {
+    fetchCoinSettings().then(setCoinSettings);
+  }, []);
+
   const [isProcessing, setIsProcessing] = useState(false);
   const [orderComplete, setOrderComplete] = useState(false);
   const [safepayCheckoutUrl, setSafepayCheckoutUrl] = useState<string | null>(null);
+
+  // JazzCash Terms & Payment-Proof Modal State
+  const [showJazzcashModal, setShowJazzcashModal] = useState(false);
+  const [jazzcashAgreed, setJazzcashAgreed] = useState(false);
+  const [jazzcashScreenshot, setJazzcashScreenshot] = useState<string | null>(null);
+  const [jazzcashScreenshotName, setJazzcashScreenshotName] = useState('');
+  const [jazzcashError, setJazzcashError] = useState('');
 
   // Info Popup State
   const [showInfoPopup, setShowInfoPopup] = useState(false);
@@ -144,7 +170,18 @@ const CartPage: React.FC = () => {
       setDiscountAmount(0);
   };
 
-  const finalTotal = Math.max(0, cartTotal - discountAmount);
+  // The most coins that can be applied: capped by the user's balance and by
+  // what's left of the order total after the coupon discount (never past $0).
+  const maxRedeemable = isAuthenticated
+    ? Math.min(coinBalance, maxRedeemableCoins(Math.max(0, cartTotal - discountAmount), coinSettings, cartCurrency))
+    : 0;
+  const coinDiscount = coinsToAmount(coinsToRedeem, coinSettings, cartCurrency);
+  const finalTotal = Math.max(0, cartTotal - discountAmount - coinDiscount);
+
+  // Keep the applied coin amount in range if the cart, coupon, or balance changes under it.
+  useEffect(() => {
+    if (coinsToRedeem > maxRedeemable) setCoinsToRedeem(maxRedeemable);
+  }, [maxRedeemable]);
 
   // Card Detection Logic
   const detectCardType = (number: string) => {
@@ -219,14 +256,72 @@ const CartPage: React.FC = () => {
     }
   };
 
+  // Reset the JazzCash proof state whenever the method changes away from JazzCash
+  useEffect(() => {
+    if (paymentMethod !== 'jazzcash') {
+      setJazzcashAgreed(false);
+      setJazzcashScreenshot(null);
+      setJazzcashScreenshotName('');
+      setJazzcashError('');
+    }
+  }, [paymentMethod]);
+
+  const handleJazzcashScreenshotChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      setJazzcashError('Please upload a valid image file (screenshot).');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setJazzcashError('Screenshot is too large. Please upload an image under 5MB.');
+      return;
+    }
+
+    setJazzcashError('');
+    setJazzcashScreenshotName(file.name);
+    const reader = new FileReader();
+    reader.onload = () => setJazzcashScreenshot(reader.result as string);
+    reader.onerror = () => setJazzcashError('Failed to read the image. Please try another file.');
+    reader.readAsDataURL(file);
+  };
+
   const handleCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    // For JazzCash, require the user to accept the fair-purchase terms and
+    // attach a payment screenshot before the order is actually placed.
+    if (paymentMethod === 'jazzcash') {
+      setJazzcashError('');
+      setShowJazzcashModal(true);
+      return;
+    }
+
+    await processOrder();
+  };
+
+  const handleConfirmJazzcashOrder = async () => {
+    if (!jazzcashAgreed) {
+      setJazzcashError('Please confirm you understand and agree to the terms above.');
+      return;
+    }
+    if (!jazzcashScreenshot) {
+      setJazzcashError('Please attach a screenshot of your JazzCash payment.');
+      return;
+    }
+    setJazzcashError('');
+    setShowJazzcashModal(false);
+    await processOrder(jazzcashScreenshot);
+  };
+
+  const processOrder = async (paymentScreenshot?: string) => {
     setIsProcessing(true);
 
     const orderId = `ORD-${Date.now().toString().slice(-6)}`;
     const orderDetails = cart.map(item => `${item.name} (x${item.quantity})`).join(', ');
     
-    const discountNote = appliedCoupon ? ` | Coupon: ${appliedCoupon.code} (-$${discountAmount.toFixed(2)})` : '';
+    const discountNote = appliedCoupon ? ` | Coupon: ${appliedCoupon.code} (-${formatPrice(discountAmount, cartCurrency)})` : '';
 
     let paymentLabel = '';
     if (paymentMethod === 'card') paymentLabel = `Credit Card (${cardBrand.toUpperCase()} ending ${cardNumber.slice(-4)})`;
@@ -242,18 +337,20 @@ const CartPage: React.FC = () => {
         'Message': `Order ID: ${orderId}. Address: ${address}, ${city}, ${zip}. 
                    Payment: ${paymentLabel}. 
                    Order: ${orderDetails}. 
-                   Total: $${finalTotal.toFixed(2)}${discountNote}`
+                   Total: ${formatPrice(finalTotal, cartCurrency)}${discountNote}`
     };
 
     try {
-      await submitToGoogleSheet('Services', orderData);
+      // Orders get their own tailored receipt via sendOrderEmail below, so skip
+      // the generic "we've received your request" confirmation here.
+      await submitToGoogleSheet('Services', orderData, { sendConfirmation: false });
 
       // 2. Send Email via Google Script (Acts as SMTP)
       await sendOrderEmail({
         fullName,
         email,
         details: orderDetails,
-        total: `$${finalTotal.toFixed(2)}`,
+        total: formatPrice(finalTotal, cartCurrency),
         paymentMethod: paymentLabel,
         orderId
       });
@@ -261,19 +358,47 @@ const CartPage: React.FC = () => {
       // 3. Save to Supabase (For Admin view and User History)
       const orderItemsWithMeta = [
         ...cart,
-        { isMeta: true, email, fullName, paymentMethod: paymentLabel }
+        { isMeta: true, email, fullName, paymentMethod: paymentLabel, paymentScreenshot: paymentScreenshot || null }
       ];
 
+      const orderStatus = paymentMethod === 'card' || paymentMethod === 'paypal' ? 'Paid' : 'Pending Verification';
+      // Instant-Paid methods earn Noor Coins right away; JazzCash/Safepay earn
+      // once an admin confirms the payment and marks the order Paid (see OrdersTab.tsx).
+      const coinsEarnedNow = orderStatus === 'Paid' ? computeCoinsEarned(cart) : 0;
+
       try {
-        const { error } = await supabase.from('orders').insert([{
+        const { data: insertedOrder, error } = await supabase.from('orders').insert([{
             user_id: (isAuthenticated && user) ? user.id : null,
             items: orderItemsWithMeta,
             total: finalTotal,
-            status: paymentMethod === 'card' || paymentMethod === 'paypal' ? 'Paid' : 'Pending Verification'
-        }]);
+            status: orderStatus,
+            coins_redeemed: coinsToRedeem,
+            coins_earned: coinsEarnedNow,
+        }]).select().single();
 
         if (error) {
             console.warn("Failed to save order to history:", error);
+        } else if (insertedOrder && isAuthenticated && user) {
+            // Redemption is debited immediately regardless of payment-confirmation
+            // status, matching how the coupon discount already applies to `total`
+            // the same way for every payment method.
+            if (coinsToRedeem > 0) {
+              try {
+                await supabase.from('noor_coin_ledger').insert([{
+                  user_id: user.id,
+                  order_id: insertedOrder.id,
+                  type: 'redeem',
+                  amount: -coinsToRedeem,
+                  note: `Redeemed at checkout on order ${insertedOrder.id}`,
+                }]);
+              } catch (e) {
+                console.warn("Failed to record Noor Coins redemption:", e);
+              }
+            }
+            if (coinsEarnedNow > 0) {
+              await creditCoinsForOrder(insertedOrder.id, user.id, cart);
+            }
+            refreshCoinBalance();
         }
       } catch(e) {
           console.warn("Failed to save order due to fetch error:", e);
@@ -328,12 +453,16 @@ const CartPage: React.FC = () => {
         clearCart();
         setAppliedCoupon(null);
         setDiscountAmount(0);
-    }, 2000); 
+        setCoinsToRedeem(0);
+        setJazzcashAgreed(false);
+        setJazzcashScreenshot(null);
+        setJazzcashScreenshotName('');
+    }, 2000);
   };
 
   if (safepayCheckoutUrl) {
     return (
-        <div className="min-h-screen pt-40 pb-20 bg-spirit-50 flex items-center justify-center px-4">
+        <div className="min-h-screen pt-10 pb-20 bg-spirit-50 flex items-center justify-center px-4">
             <div className="bg-white p-10 rounded-3xl shadow-xl text-center max-w-lg w-full animate-fade-in-up">
                 <div className="w-24 h-24 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-6">
                     <Lock className="w-12 h-12 text-blue-500" />
@@ -343,7 +472,7 @@ const CartPage: React.FC = () => {
                     Your secure checkout session goes through Safepay. Please click the button below to complete your payment in a new tab.
                 </p>
                 <div className="flex flex-col gap-3">
-                    <a href={safepayCheckoutUrl} target="_blank" rel="noopener noreferrer" onClick={() => { setSafepayCheckoutUrl(null); setOrderComplete(true); refreshPurchasedProducts(); clearCart(); setAppliedCoupon(null); setDiscountAmount(0); }} className="inline-flex items-center justify-center bg-[#1A73E8] text-white font-bold py-4 px-10 rounded-xl hover:bg-blue-700 transition shadow-lg w-full">
+                    <a href={safepayCheckoutUrl} target="_blank" rel="noopener noreferrer" onClick={() => { setSafepayCheckoutUrl(null); setOrderComplete(true); refreshPurchasedProducts(); clearCart(); setAppliedCoupon(null); setDiscountAmount(0); setCoinsToRedeem(0); }} className="inline-flex items-center justify-center bg-[#1A73E8] text-white font-bold py-4 px-10 rounded-xl hover:bg-blue-700 transition shadow-lg w-full">
                         Open Safepay Checkout
                     </a>
                     <button onClick={() => setSafepayCheckoutUrl(null)} className="inline-flex items-center justify-center bg-white text-slate-500 font-bold py-4 px-10 rounded-xl border-2 border-slate-100 hover:bg-slate-50 transition w-full">
@@ -357,7 +486,7 @@ const CartPage: React.FC = () => {
 
   if (orderComplete) {
     return (
-        <div className="min-h-screen pt-40 pb-20 bg-spirit-50 flex items-center justify-center px-4">
+        <div className="min-h-screen pt-10 pb-20 bg-spirit-50 flex items-center justify-center px-4">
             <div className="bg-white p-10 rounded-3xl shadow-xl text-center max-w-lg w-full animate-fade-in-up">
                 <div className="w-24 h-24 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-6">
                     <CircleCheck className="w-12 h-12 text-green-500" />
@@ -389,7 +518,7 @@ const CartPage: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen pt-40 pb-20 bg-spirit-50 relative">
+    <div className="min-h-screen pt-10 pb-20 bg-spirit-50 relative">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <h1 className="text-4xl font-serif font-bold text-spirit-900 mb-8 flex items-center">
             <ShoppingBag className="mr-4" /> {isCheckout ? 'Secure Checkout' : 'Your Cart'}
@@ -415,12 +544,12 @@ const CartPage: React.FC = () => {
               {!isCheckout ? (
                   // Cart Item List (Standard View)
                   cart.map((item) => (
-                    <div key={item.id} className="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 flex items-center gap-6 animate-fade-in">
+                    <div key={cartItemKey(item)} className="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 flex items-center gap-6 animate-fade-in">
                       <div className="w-24 h-24 bg-spirit-50 rounded-xl overflow-hidden shrink-0 relative">
-                        <img 
-                            src={item.image} 
-                            alt={item.name} 
-                            className={`w-full h-full object-cover ${item.isBlurBeforeBuy ? 'blur-[2px]' : ''}`} 
+                        <img
+                            src={item.selectedColor?.image || item.image}
+                            alt={item.name}
+                            className={`w-full h-full object-cover ${item.isBlurBeforeBuy ? 'blur-[2px]' : ''}`}
                             style={item.isWrapBeforeBuy ? { clipPath: 'polygon(0 0, 100% 0, 100% 35%, 35% 100%, 0 100%)' } : undefined}
                         />
                         {item.isWrapBeforeBuy && (
@@ -429,18 +558,38 @@ const CartPage: React.FC = () => {
                       </div>
                       <div className="flex-grow">
                         <h3 className="font-serif font-bold text-lg text-spirit-900 mb-1">{item.name}</h3>
-                        <p className="text-slate-500 text-sm mb-4">{item.category}</p>
-                        <div className="flex items-center gap-4">
+                        <p className="text-slate-500 text-sm">{item.category}</p>
+                        {(item.selectedColor || item.selectedSize || item.selectedMaterial) && (
+                          <div className="flex items-center gap-3 mt-1 mb-3">
+                            {item.selectedColor && (
+                              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+                                <span className="w-3.5 h-3.5 rounded-full border border-slate-300 shrink-0" style={{ backgroundColor: item.selectedColor.hex }} />
+                                {item.selectedColor.name}
+                              </span>
+                            )}
+                            {item.selectedSize && (
+                              <span className="text-xs font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-full">
+                                {item.selectedSize}
+                              </span>
+                            )}
+                            {item.selectedMaterial && (
+                              <span className="text-xs font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-full">
+                                {item.selectedMaterial}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        <div className="flex items-center gap-4 mt-4">
                             <div className="flex items-center bg-slate-50 rounded-lg p-1">
-                                <button onClick={() => updateQuantity(item.id, item.quantity - 1)} className="p-1 hover:bg-white rounded-md transition"><Minus size={14}/></button>
+                                <button onClick={() => updateQuantity(cartItemKey(item), item.quantity - 1)} className="p-1 hover:bg-white rounded-md transition"><Minus size={14}/></button>
                                 <span className="w-8 text-center font-bold text-sm">{item.quantity}</span>
-                                <button onClick={() => updateQuantity(item.id, item.quantity + 1)} className="p-1 hover:bg-white rounded-md transition"><Plus size={14}/></button>
+                                <button onClick={() => updateQuantity(cartItemKey(item), item.quantity + 1)} className="p-1 hover:bg-white rounded-md transition"><Plus size={14}/></button>
                             </div>
-                            <button onClick={() => removeFromCart(item.id)} className="text-slate-400 hover:text-red-500 transition"><Trash2 size={18} /></button>
+                            <button onClick={() => removeFromCart(cartItemKey(item))} className="text-slate-400 hover:text-red-500 transition"><Trash2 size={18} /></button>
                         </div>
                       </div>
                       <div className="text-right">
-                        <p className="font-bold text-lg text-spirit-900">{item.price}</p>
+                        <p className="font-bold text-lg text-spirit-900">{formatPrice(item.price, item.currency)}</p>
                       </div>
                     </div>
                   ))
@@ -595,7 +744,7 @@ const CartPage: React.FC = () => {
                                       </div>
                                       <div className="flex justify-between items-center pt-2">
                                           <span className="text-xs text-slate-500 font-bold uppercase tracking-wider">Account Title</span>
-                                          <span className="font-bold text-slate-800">Jaadu Ki Kaat</span>
+                                          <span className="font-bold text-slate-800">Improveaura</span>
                                       </div>
                                   </div>
                               </div>
@@ -613,12 +762,12 @@ const CartPage: React.FC = () => {
                 {isCheckout && (
                     <div className="mb-4 space-y-3 max-h-[350px] overflow-y-auto custom-scrollbar border-b border-slate-100 pb-4 pt-2 px-1 animate-fade-in">
                         {cart.map(item => (
-                            <div key={item.id} className="flex gap-4 items-center group">
+                            <div key={cartItemKey(item)} className="flex gap-4 items-center group">
                                 <div className="relative w-14 h-14 bg-white border border-slate-200 rounded-xl p-1 shadow-sm shrink-0">
                                     <div className="w-full h-full relative rounded-lg overflow-hidden">
-                                        <img 
-                                            src={item.image} 
-                                            alt={item.name} 
+                                        <img
+                                            src={item.selectedColor?.image || item.image}
+                                            alt={item.name}
                                             className={`w-full h-full object-cover ${item.isBlurBeforeBuy ? 'blur-[2px]' : ''}`}
                                             style={item.isWrapBeforeBuy ? { clipPath: 'polygon(0 0, 100% 0, 100% 35%, 35% 100%, 0 100%)' } : undefined}
                                         />
@@ -632,10 +781,15 @@ const CartPage: React.FC = () => {
                                 </div>
                                 <div className="flex-grow min-w-0">
                                     <h4 className="font-bold text-slate-800 text-base truncate">{item.name}</h4>
-                                    <p className="text-sm text-slate-500 truncate mt-0.5">{item.category}</p>
+                                    <p className="text-sm text-slate-500 truncate mt-0.5">
+                                        {item.category}
+                                        {item.selectedColor && ` · ${item.selectedColor.name}`}
+                                        {item.selectedSize && ` · ${item.selectedSize}`}
+                                        {item.selectedMaterial && ` · ${item.selectedMaterial}`}
+                                    </p>
                                 </div>
                                 <div className="text-base font-bold text-slate-800 whitespace-nowrap">
-                                    {item.price}
+                                    {formatPrice(item.price, item.currency)}
                                 </div>
                             </div>
                         ))}
@@ -683,15 +837,84 @@ const CartPage: React.FC = () => {
                     )}
                 </div>
 
+                {/* Noor Coins Redemption */}
+                {isAuthenticated && coinBalance > 0 && (
+                    <div className="mb-4 pb-4 border-b border-slate-100">
+                        <div className="flex items-center justify-between mb-2">
+                            <p className="text-xs font-bold text-amber-700 uppercase tracking-wider flex items-center gap-1.5">
+                                <Coins size={14} /> Redeem {COIN_NAME}
+                            </p>
+                            <p className="text-xs text-slate-500">
+                                Balance: <span className="font-bold text-slate-700">{coinBalance.toLocaleString()}</span>
+                            </p>
+                        </div>
+                        {maxRedeemable > 0 ? (
+                            <div className="flex items-center gap-2">
+                                <div className="flex items-center bg-slate-50 rounded-lg p-1 border border-slate-200">
+                                    <button
+                                        type="button"
+                                        onClick={() => setCoinsToRedeem(Math.max(0, coinsToRedeem - 1))}
+                                        className="p-1.5 hover:bg-white rounded-md transition"
+                                    >
+                                        <Minus size={14} />
+                                    </button>
+                                    <input
+                                        type="number"
+                                        min={0}
+                                        max={maxRedeemable}
+                                        value={coinsToRedeem}
+                                        onChange={(e) => {
+                                            const val = parseInt(e.target.value, 10);
+                                            setCoinsToRedeem(isNaN(val) ? 0 : Math.max(0, Math.min(maxRedeemable, val)));
+                                        }}
+                                        className="w-16 text-center font-bold text-sm bg-transparent outline-none"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => setCoinsToRedeem(Math.min(maxRedeemable, coinsToRedeem + 1))}
+                                        className="p-1.5 hover:bg-white rounded-md transition"
+                                    >
+                                        <Plus size={14} />
+                                    </button>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setCoinsToRedeem(maxRedeemable)}
+                                    className="text-xs font-bold text-amber-700 hover:underline"
+                                >
+                                    Use Max
+                                </button>
+                                {coinsToRedeem > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setCoinsToRedeem(0)}
+                                        className="text-slate-400 hover:text-red-500 transition ml-auto"
+                                    >
+                                        <X size={16} />
+                                    </button>
+                                )}
+                            </div>
+                        ) : (
+                            <p className="text-xs text-slate-400">Your order total is already fully covered, or there's nothing left to redeem against.</p>
+                        )}
+                    </div>
+                )}
+
                 <div className="space-y-2 mb-4 pb-4 border-b border-slate-100">
                     <div className="flex justify-between text-slate-600 text-base">
                         <span>Subtotal</span>
-                        <span className="font-bold text-slate-800">${cartTotal.toFixed(2)}</span>
+                        <span className="font-bold text-slate-800">{formatPrice(cartTotal, cartCurrency)}</span>
                     </div>
                     {discountAmount > 0 && (
                         <div className="flex justify-between text-green-600 animate-fade-in text-base">
                             <span className="flex items-center gap-1"><Ticket size={16}/> Discount</span>
-                            <span className="font-bold">-${discountAmount.toFixed(2)}</span>
+                            <span className="font-bold">-{formatPrice(discountAmount, cartCurrency)}</span>
+                        </div>
+                    )}
+                    {coinDiscount > 0 && (
+                        <div className="flex justify-between text-amber-700 animate-fade-in text-base">
+                            <span className="flex items-center gap-1"><Coins size={16}/> {coinsToRedeem.toLocaleString()} {COIN_NAME}</span>
+                            <span className="font-bold">-{formatPrice(coinDiscount, cartCurrency)}</span>
                         </div>
                     )}
                     <div className="flex justify-between text-slate-600 text-base">
@@ -702,7 +925,7 @@ const CartPage: React.FC = () => {
                 
                 <div className="flex justify-between text-3xl font-bold text-spirit-900 mb-6">
                     <span>Total</span>
-                    <span>${finalTotal.toFixed(2)}</span>
+                    <span>{formatPrice(finalTotal, cartCurrency)}</span>
                 </div>
 
                 {!isCheckout ? (
@@ -721,7 +944,7 @@ const CartPage: React.FC = () => {
                             className="w-full bg-spirit-900 text-white font-bold py-4 rounded-xl hover:bg-spirit-800 transition shadow-lg flex items-center justify-center gap-2"
                         >
                             {isProcessing ? <Loader2 className="animate-spin" /> : <Lock size={18} />}
-                            {isProcessing ? 'Processing...' : paymentMethod === 'jazzcash' ? 'Confirm Payment' : `Pay $${finalTotal.toFixed(2)}`}
+                            {isProcessing ? 'Processing...' : paymentMethod === 'jazzcash' ? 'Confirm Payment' : `Pay ${formatPrice(finalTotal, cartCurrency)}`}
                         </button>
                         <button 
                             type="button" 
@@ -764,13 +987,142 @@ const CartPage: React.FC = () => {
                     Your order will be delivered through <strong>WhatsApp</strong> or <strong>Email</strong>. 
                     Our spiritual team will reach out to you within a single working day to confirm details and provide guidance.
                 </p>
-                <button 
+                <button
                     onClick={() => setShowInfoPopup(false)}
                     className="bg-spirit-900 text-white px-6 py-3 rounded-xl font-bold text-sm hover:bg-spirit-800 transition w-full"
                 >
                     Understood
                 </button>
            </div>
+        </div>
+      )}
+
+      {/* JazzCash Fair-Purchase Terms + Payment Screenshot Modal */}
+      {showJazzcashModal && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center px-4 py-8 animate-fade-in overflow-y-auto">
+          <div
+            className="absolute inset-0 bg-spirit-900/60 backdrop-blur-sm"
+            onClick={() => !isProcessing && setShowJazzcashModal(false)}
+          />
+          <div className="bg-white rounded-2xl max-w-lg w-full relative z-10 shadow-2xl border border-slate-100 animate-fade-in-up my-auto max-h-[90vh] overflow-y-auto custom-scrollbar">
+            <div className="sticky top-0 bg-white p-6 pb-4 border-b border-slate-100 flex items-start justify-between rounded-t-2xl">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 bg-red-50 rounded-full flex items-center justify-center shrink-0">
+                  <ShieldAlert className="w-6 h-6 text-red-600" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-serif font-bold text-spirit-900">Fair Purchase Agreement</h3>
+                  <p className="text-xs text-slate-500">Required before confirming a JazzCash order</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowJazzcashModal(false)}
+                className="text-slate-400 hover:text-spirit-900 transition-colors shrink-0"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-6">
+              {/* Terms & Conditions */}
+              <div className="bg-slate-50 border border-slate-100 rounded-xl p-4 space-y-3 text-sm text-slate-600 leading-relaxed">
+                <p>By confirming this order, you acknowledge and agree to the following:</p>
+                <ul className="space-y-2 list-none">
+                  <li className="flex gap-2">
+                    <Check className="w-4 h-4 text-green-600 shrink-0 mt-0.5" />
+                    <span>We are not cheating or misleading you in any way — this transaction is made in good faith on both sides.</span>
+                  </li>
+                  <li className="flex gap-2">
+                    <Check className="w-4 h-4 text-green-600 shrink-0 mt-0.5" />
+                    <span>You understand exactly what you are purchasing, and you knowingly and willingly agree to this purchase.</span>
+                  </li>
+                  <li className="flex gap-2">
+                    <Check className="w-4 h-4 text-green-600 shrink-0 mt-0.5" />
+                    <span>No force, pressure, or coercion of any kind is involved in this purchase — it is made entirely of your own free will.</span>
+                  </li>
+                  <li className="flex gap-2">
+                    <Check className="w-4 h-4 text-green-600 shrink-0 mt-0.5" />
+                    <span>Your JazzCash transfer and the screenshot you provide below will be used solely to verify and process this specific order.</span>
+                  </li>
+                </ul>
+              </div>
+
+              <label className="flex items-start gap-3 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={jazzcashAgreed}
+                  onChange={(e) => setJazzcashAgreed(e.target.checked)}
+                  className="mt-1 w-4 h-4 rounded border-slate-300 text-accent-600 focus:ring-accent-500 shrink-0"
+                />
+                <span className="text-sm text-slate-700 font-medium">
+                  I have read, understood, and agree to the terms above.
+                </span>
+              </label>
+
+              {/* Payment Screenshot Upload */}
+              <div>
+                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
+                  Attach JazzCash Payment Screenshot
+                </label>
+                <label
+                  htmlFor="jazzcash-screenshot-input"
+                  className="flex flex-col items-center justify-center gap-2 border-2 border-dashed border-slate-200 hover:border-accent-400 rounded-xl p-6 cursor-pointer transition-colors bg-slate-50 hover:bg-accent-50/40 text-center"
+                >
+                  {jazzcashScreenshot ? (
+                    <>
+                      <img
+                        src={jazzcashScreenshot}
+                        alt="Payment screenshot preview"
+                        className="max-h-40 rounded-lg shadow-sm border border-slate-200 object-contain"
+                      />
+                      <span className="text-xs text-slate-500 flex items-center gap-1 mt-1">
+                        <ImageIcon size={12} /> {jazzcashScreenshotName} &middot; tap to replace
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <UploadCloud className="w-8 h-8 text-slate-400" />
+                      <span className="text-sm font-bold text-slate-600">Click to upload screenshot</span>
+                      <span className="text-xs text-slate-400">PNG or JPG, up to 5MB</span>
+                    </>
+                  )}
+                </label>
+                <input
+                  id="jazzcash-screenshot-input"
+                  type="file"
+                  accept="image/*"
+                  onChange={handleJazzcashScreenshotChange}
+                  className="hidden"
+                />
+              </div>
+
+              {jazzcashError && (
+                <p className="text-sm text-red-600 font-medium bg-red-50 border border-red-100 rounded-lg px-3 py-2">
+                  {jazzcashError}
+                </p>
+              )}
+
+              <div className="flex flex-col sm:flex-row gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowJazzcashModal(false)}
+                  disabled={isProcessing}
+                  className="flex-1 py-3.5 rounded-xl border-2 border-slate-200 text-slate-600 font-bold hover:bg-slate-50 transition disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmJazzcashOrder}
+                  disabled={isProcessing || !jazzcashAgreed || !jazzcashScreenshot}
+                  className="flex-1 py-3.5 rounded-xl bg-spirit-900 text-white font-bold hover:bg-spirit-800 transition shadow-lg flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {isProcessing ? <Loader2 className="animate-spin w-5 h-5" /> : <Lock size={18} />}
+                  {isProcessing ? 'Placing Order...' : 'Confirm & Place Order'}
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>

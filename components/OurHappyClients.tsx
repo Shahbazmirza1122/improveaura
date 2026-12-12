@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Star, CheckCircle, Sparkles, X, Quote, ArrowRight } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Star, CheckCircle, Sparkles, X, Quote, ArrowRight, PenLine } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { TestimonialItem, getStoredTestimonials } from '../data/testimonialsData';
+import { TestimonialItem, getStoredTestimonials, TESTIMONIAL_SHARE_PATH } from '../data/testimonialsData';
 
 const stats = [
   {
@@ -25,6 +26,56 @@ interface OurHappyClientsProps {
   onOpenConsult?: (subject?: string) => void;
 }
 
+// Counts up from 0 to the stat's target number once its box scrolls into view.
+const AnimatedStatValue: React.FC<{ value: string }> = ({ value }) => {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const hasAnimated = useRef(false);
+  const match = value.match(/^([\d,]+)(.*)$/);
+  const target = match ? parseInt(match[1].replace(/,/g, ''), 10) : 0;
+  const suffix = match ? match[2] : '';
+  const [display, setDisplay] = useState(match ? `0${suffix}` : value);
+
+  useEffect(() => {
+    if (!match) return;
+    const node = ref.current;
+    if (!node) return;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting && !hasAnimated.current) {
+          hasAnimated.current = true;
+          const duration = 3200;
+          const start = performance.now();
+
+          const tick = (now: number) => {
+            const progress = Math.min((now - start) / duration, 1);
+            const eased = 1 - Math.pow(1 - progress, 3);
+            const current = Math.round(eased * target);
+            setDisplay(`${current.toLocaleString()}${suffix}`);
+            if (progress < 1) {
+              requestAnimationFrame(tick);
+            }
+          };
+          requestAnimationFrame(tick);
+        }
+      },
+      { threshold: 0.4 }
+    );
+
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [match, target, suffix]);
+
+  return (
+    <div
+      ref={ref}
+      className="font-serif text-3xl sm:text-4xl lg:text-5xl font-bold text-white mb-1.5 tracking-tight drop-shadow-[0_0_10px_rgba(255,255,255,0.45)]"
+    >
+      {display}
+    </div>
+  );
+};
+
 export const OurHappyClients: React.FC<OurHappyClientsProps> = ({ onOpenConsult }) => {
   const [testimonials, setTestimonials] = useState<TestimonialItem[]>([]);
   const [activeClient, setActiveClient] = useState<TestimonialItem | null>(null);
@@ -47,7 +98,7 @@ export const OurHappyClients: React.FC<OurHappyClientsProps> = ({ onOpenConsult 
             service: t.service || '',
             quote: t.quote || '',
             rating: t.rating ?? 5,
-            status: t.status === 'inactive' ? 'inactive' : 'active',
+            status: t.status === 'pending' ? 'pending' : t.status === 'inactive' ? 'inactive' : 'active',
             createdAt: t.created_at,
           }));
           setTestimonials(mapped);
@@ -71,7 +122,7 @@ export const OurHappyClients: React.FC<OurHappyClientsProps> = ({ onOpenConsult 
   }, []);
 
   const visibleClients = useMemo(
-    () => testimonials.filter((t) => t.status !== 'inactive').slice(0, 10),
+    () => testimonials.filter((t) => t.status === 'active').slice(0, 10),
     [testimonials]
   );
 
@@ -83,89 +134,86 @@ export const OurHappyClients: React.FC<OurHappyClientsProps> = ({ onOpenConsult 
       {/* Full-width Card Container with Website's Sanctuary Color Scheme.
           Breaks out of the normal content max-width so the photo sweep below
           can travel the full browser width. */}
-      <div className="relative left-1/2 right-1/2 -mx-[50vw] w-screen bg-spirit-50/95 border-y border-spirit-200/80 pt-4 sm:pt-6 md:pt-8 pb-20 sm:pb-24 md:pb-28 shadow-xl overflow-hidden">
+      <div className="relative left-1/2 right-1/2 -mx-[50vw] w-screen bg-spirit-50/95 border-y border-spirit-200/80 pt-10 sm:pt-14 md:pt-16 pb-16 sm:pb-20 md:pb-24 shadow-xl overflow-hidden">
 
         {/* Subtle Islamic Ambient Glows */}
         <div className="absolute -top-24 right-[8%] w-80 h-80 bg-accent-400/10 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute -bottom-24 left-[8%] w-80 h-80 bg-spirit-900/5 rounded-full blur-3xl pointer-events-none" />
 
-        {/* Client photos sweep right-to-left in a sunrise/sunset arc, rising up
-            and over the heading before setting again on the left — full width.
-            Each photo is a single element on an infinitely-repeating animation,
-            just started at a different point in the cycle (negative delay) —
-            no duplicated elements, so no two photos are ever the same client. */}
-        <div className="relative z-0 mb-0 h-[240px] sm:h-[290px] md:h-[336px] mask-edges">
-          {visibleClients.map((client, index) => {
-            const n = visibleClients.length;
-            const duration = n * 4.5;
-            const delay = -(index * (duration / n));
-            return (
-              <button
-                key={client.id}
-                type="button"
-                onClick={() => setActiveClient(client)}
-                style={{
-                  animationName: 'sunArc',
-                  animationDuration: `${duration}s`,
-                  animationDelay: `${delay}s`,
-                  animationTimingFunction: 'linear',
-                  animationIterationCount: 'infinite',
-                }}
-                className="group pause-on-hover absolute top-1/2 outline-none"
-                aria-label={`View ${client.name}'s testimonial`}
-              >
-                <span className="relative block w-32 h-40 sm:w-40 sm:h-52 md:w-48 md:h-60 rounded-3xl overflow-hidden border-2 border-white shadow-lg ring-1 ring-spirit-200/70 group-hover:ring-accent-500 transition-shadow duration-300 bg-spirit-100">
-                  <img
-                    src={client.imageUrl}
-                    alt={client.name}
-                    className="w-full h-full object-cover object-center group-hover:scale-110 transition-transform duration-500"
-                    referrerPolicy="no-referrer"
-                  />
-                  <span className="absolute inset-0 bg-spirit-950/0 group-hover:bg-spirit-950/10 transition-colors duration-300" />
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
         {/* Section Header (badge, heading, subtext, CTA) */}
-        <div className="relative z-10 text-center max-w-2xl mx-auto px-6 sm:px-10">
+        <div className="relative z-10 text-center max-w-4xl mx-auto px-6 sm:px-10 mb-12 sm:mb-16">
           <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-spirit-900/10 text-spirit-900 text-xs sm:text-sm font-semibold mb-4">
             <Sparkles className="w-3.5 h-3.5 text-accent-600" />
             <span>Testimonials</span>
           </div>
-          <h2 className="text-3xl sm:text-4xl md:text-5xl font-serif font-bold tracking-tight mb-3 leading-tight">
-            <span className="text-spirit-900">Trusted by Souls</span>
-            <br />
-            <span className="text-accent-600">Across the World</span>
+          <h2 className="text-2xl sm:text-4xl md:text-5xl font-serif font-bold tracking-tight mb-3 leading-tight whitespace-nowrap bg-gradient-to-b from-black via-neutral-800 to-black bg-clip-text text-transparent drop-shadow-sm">
+            Trusted by Souls Across the World
           </h2>
-          <p className="text-slate-600 text-sm sm:text-base md:text-lg leading-relaxed font-sans mb-6">
+          <p className="text-slate-600 text-sm sm:text-base md:text-lg leading-relaxed font-sans">
             Alhamdulillah, brothers and sisters around the world have found clarity, spiritual solace, and genuine protection through our dedicated counsel and sacred Quranic prayers.
           </p>
-          <button
-            type="button"
-            onClick={() => (onOpenConsult ? onOpenConsult('Client Consultation') : setActiveClient(visibleClients[0]))}
-            className="inline-flex items-center gap-2 bg-spirit-900 hover:bg-spirit-800 text-white font-bold text-sm py-3.5 px-7 rounded-full shadow-lg transition transform hover:scale-105"
-          >
-            <span>Read Their Stories</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
+        </div>
+
+        {/* Testimonial Cards: photo with a diagonal cut, name + underline, short quote, star rating */}
+        <div className="relative z-10 w-full max-w-[1700px] 2xl:max-w-[1850px] mx-auto px-4 sm:px-8 lg:px-12 2xl:px-16">
+          <div className="flex justify-end mb-5">
+            <button
+              type="button"
+              onClick={() => (onOpenConsult ? onOpenConsult('Client Consultation') : setActiveClient(visibleClients[0]))}
+              className="inline-flex items-center gap-2 bg-black hover:bg-neutral-800 text-white font-bold text-sm py-3 px-6 rounded-full shadow-lg transition transform hover:scale-105"
+            >
+              <span>View All</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 sm:gap-7">
+            {visibleClients.slice(0, 4).map((client) => (
+              <button
+                key={client.id}
+                type="button"
+                onClick={() => setActiveClient(client)}
+                className="group text-left bg-white rounded-2xl shadow-lg border border-slate-100 overflow-hidden hover:-translate-y-1.5 hover:shadow-2xl transition-all duration-300"
+              >
+                <div
+                  className="relative h-52 sm:h-56 overflow-hidden bg-spirit-100"
+                  style={{ clipPath: 'polygon(0 0, 100% 0, 100% 100%, 0 78%)' }}
+                >
+                  <img
+                    src={client.imageUrl}
+                    alt={client.name}
+                    className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
+                    referrerPolicy="no-referrer"
+                  />
+                </div>
+                <div className="px-5 pt-4 pb-6 text-center">
+                  <h3 className="font-serif font-bold text-lg text-spirit-900">{client.name}</h3>
+                  <div className="w-10 h-0.5 bg-black mx-auto my-2.5 rounded-full"></div>
+                  <p className="text-slate-500 text-xs leading-relaxed line-clamp-2 mb-4">
+                    {client.quote}
+                  </p>
+                  <div className="flex items-center justify-center gap-1 text-amber-400">
+                    {[...Array(client.rating)].map((_, i) => (
+                      <Star key={i} className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                    ))}
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="w-full max-w-[1700px] 2xl:max-w-[1850px] mx-auto px-4 sm:px-8 lg:px-12 2xl:px-16">
         {/* 3 Overlapping Stat Boxes: Half on the div, half below the div */}
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 relative z-20 -mt-14 sm:-mt-16 md:-mt-20">
+        <div className="max-w-5xl 2xl:max-w-6xl mx-auto px-4 sm:px-6 relative z-20 -mt-14 sm:-mt-16 md:-mt-20">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
             {stats.map((stat, idx) => (
               <div
                 key={idx}
-                className="bg-spirit-900 hover:bg-spirit-800 border-2 border-accent-500/40 rounded-2xl py-6 px-6 sm:px-8 text-center shadow-2xl transition-all duration-300 hover:-translate-y-1 group backdrop-blur-sm"
+                className="bg-black hover:bg-neutral-900 border-2 border-white/15 hover:border-white/40 rounded-2xl py-6 px-6 sm:px-8 text-center shadow-2xl transition-all duration-300 hover:-translate-y-1 group backdrop-blur-sm"
               >
-                <div className="font-serif text-3xl sm:text-4xl lg:text-5xl font-bold text-white mb-1.5 tracking-tight group-hover:text-accent-300 transition-colors">
-                  {stat.value}
-                </div>
-                <div className="text-xs sm:text-sm font-bold uppercase tracking-wider text-accent-200">
+                <AnimatedStatValue value={stat.value} />
+                <div className="text-xs sm:text-sm font-bold uppercase tracking-wider text-white">
                   {stat.label}
                 </div>
                 <div className="text-[11px] sm:text-xs text-white/70 font-medium mt-1">
@@ -188,6 +236,16 @@ export const OurHappyClients: React.FC<OurHappyClientsProps> = ({ onOpenConsult 
             </button>
           </div>
         )}
+
+        <div className="mt-3 text-center relative z-20">
+          <Link
+            to={TESTIMONIAL_SHARE_PATH}
+            className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-500 hover:text-accent-700 transition-colors"
+          >
+            <PenLine className="w-3.5 h-3.5" />
+            <span>Are you a happy client? Leave a testimonial</span>
+          </Link>
+        </div>
       </div>
 
       {/* Client Testimonial Popup */}

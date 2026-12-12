@@ -4,7 +4,6 @@ import {
   Lock,
   LayoutDashboard,
   PenTool,
-  LogOut,
   Save,
   Trash2,
   Plus,
@@ -30,7 +29,6 @@ import {
   Check,
   Users as UsersIcon,
   Mail as MailIcon,
-  Menu,
   Clock,
   Flame,
   Star,
@@ -44,27 +42,81 @@ import {
   CheckCircle2,
   ChevronRight,
   LayoutGrid,
+  ChevronLeft,
   MoveUp,
   MoveDown,
   Copy,
   CheckSquare,
   Square,
   MessageSquareQuote,
+  HelpCircle,
+  Download,
+  UploadCloud,
+  FileText,
+  AlertTriangle,
+  Ruler,
+  Gem,
+  ChevronDown,
+  Scale,
+  Coins,
+  HandHeart,
+  Heart,
+  ShieldCheck,
+  PlayCircle,
+  Film,
+  TrendingUp,
 } from "lucide-react";
 import { BlogPost } from "../types";
+import { slugify } from "../lib/slug";
+import { extractPlainText } from "../lib/seoText";
+import TagsInput from "../components/TagsInput";
+import SeoSnippetPreview from "../components/SeoSnippetPreview";
+import SeoChecklist from "../components/SeoChecklist";
+import TrafficAnalyticsTab from "../components/TrafficAnalyticsTab";
+import { getDiscountPercent, formatPrice, parsePriceNumber, CURRENCIES } from "../lib/pricing";
+import { fetchCoinSettings, DEFAULT_COIN_VALUE, COIN_NAME } from "../lib/coins";
 import RichTextEditor from "../components/RichTextEditor";
+import SimpleRichTextEditor from "../components/SimpleRichTextEditor";
+import CoverImageField from "../components/CoverImageField";
+import { PrayCommunityManager } from "../components/admin/PrayCommunityManager";
+import { DonationManager } from "../components/admin/DonationManager";
+import { SpiritualRequestManager } from "../components/admin/SpiritualRequestManager";
+import { SpiritualRequestCategoryDetail } from "../components/admin/SpiritualRequestCategoryDetail";
+import { getFormLeadCategories } from "../services/formLeadCategoriesService";
+import ArticlePreviewModal from "../components/ArticlePreviewModal";
+import ProductPreviewModal from "../components/ProductPreviewModal";
 import PageSectionBuilder from "../components/PageSectionBuilder";
 import { UsersTab } from "../components/UsersTab";
 import { EmailTab } from "../components/EmailTab";
 import { OrdersTab } from "../components/OrdersTab";
 import { BannersTab } from "../components/BannersTab";
 import { TestimonialsManager } from "../components/TestimonialsManager";
+import { FaqsManager } from "../components/FaqsManager";
+import { ReviewsManager } from "../components/ReviewsManager";
 import { BlogSectionsTab } from "../components/BlogSectionsTab";
 import { BlogCategoriesTab } from "../components/BlogCategoriesTab";
 import { ProductCountdownsManager } from "../components/ProductCountdownsManager";
 import ServicesManager from "../components/ServicesManager";
+import { NavMenuManager } from "../components/NavMenuManager";
+import { SettingsTab } from "../components/SettingsTab";
+import { ChangeAdminPasswordModal } from "../components/ChangeAdminPasswordModal";
+import {
+  AdminSession,
+  ADMIN_USERS_TABLE_SQL,
+  adminApiFetch,
+  adminDb,
+  canAccessAdminTab,
+  clearAdminSession,
+  firstAccessibleTab,
+  loadAdminSession,
+  saveAdminSession,
+} from "../lib/adminAuth";
+import { AdminSessionProvider } from "../context/AdminSessionContext";
+import { NAV_MENU_ITEMS_TABLE_SQL, fetchFeaturablePageGroups, type FeaturablePageGroup } from "../lib/navMenuData";
 import { supabase } from "../lib/supabase";
-import { Product, products as staticProducts } from "../data/products";
+import { DOWNLOADS_BUCKET } from "../lib/downloads";
+import { isVideoUrl, getVideoThumbnail } from "../lib/videoUrl";
+import { Product, products as staticProducts, PRODUCT_TYPES, RING_SIZES, MATERIAL_TYPES, CLOTHING_SIZES, WEIGHT_VOLUME_OPTIONS, ProductVariantOption, ProductTagColors, DEFAULT_TAG_COLORS } from "../data/products";
 import {
   getStoreSettings,
   saveStoreSettings,
@@ -87,19 +139,102 @@ interface Coupon {
   product_name?: string; // For display
 }
 
-const Admin: React.FC = () => {
-  const [isAuthenticated, setIsAuthenticated] = useState(() => {
-    if (typeof window !== "undefined") {
-      return localStorage.getItem("sacred_admin_logged_in") === "true";
+// Walkthrough shown to the admin the first time they open "Add Product" (and anytime
+// via the help icon), explaining the Product Type -> Ring Size -> Material Type flow.
+const PRODUCT_TOUR_STEPS: { icon: React.ElementType; title: string; description: string }[] = [
+  {
+    icon: Layers,
+    title: "1. Choose a Product Type",
+    description:
+      "Every product needs a Product Type — Clothing, Rings/Stones, Spiritual Item, Herbs, or Cosmetics. This tells the form which extra fields to show next, and controls how the product page looks to shoppers.",
+  },
+  {
+    icon: Ruler,
+    title: "2. Pick the Ring Size",
+    description:
+      "Choosing Rings/Stones reveals a Ring Size box. Just pick the size (12 to 26) — it shows directly inside the box, the same way Product Category does. Each product has one ring size.",
+  },
+  {
+    icon: Gem,
+    title: "3. Set the Material Type",
+    description:
+      "Once a ring size is chosen, a Material Type box appears. Pick Brass, Silver, or Gold — it's shown right inside the box too. This material is shown as an attractive swatch to customers on the product page.",
+  },
+  {
+    icon: PenTool,
+    title: "Or, for Clothing: Color, Size & Image",
+    description:
+      "Choosing Clothing instead reveals Color, Size, and Image URL boxes. Fill them in and click Add — you can add several combinations (e.g. Black, M and Red, L), and shoppers pick one on the product page. Every combination shares the Price and SKU set above.",
+  },
+  {
+    icon: Scale,
+    title: "Or, for Herbs/Cosmetics: just a Variant box",
+    description:
+      "Choosing Herbs or Cosmetics reveals one Variant box. Leave it on No for a single simple price (set above), or switch it to Yes to open a popup where you add one or more Weight/Volume & Price rows (plus Shade, for Cosmetics) — click the + to add more, then hit Save Variants. Each weight has its own price, and the product's cover image stays the same across all of them.",
+  },
+  {
+    icon: CheckCircle2,
+    title: "You're ready to save",
+    description:
+      "Fill in the rest of the details — name, price, category, and a product image — then save. The options you chose here control exactly what the customer sees on the product page.",
+  },
+];
+
+// RichTextEditor serializes its content as `{"version":1,"rows":[...]}`, not
+// plain HTML — a brand-new, visually empty editor still produces this JSON
+// shell (with an empty/whitespace-only `rows`), so a visible-text check alone
+// would never flag a blog post that has no real content.
+const isRichTextContentEmpty = (raw: string | undefined): boolean => {
+  const value = raw || "";
+  try {
+    const parsed = JSON.parse(value);
+    if (parsed && Array.isArray(parsed.rows)) {
+      return parsed.rows.every((row: any) =>
+        (row.columns || []).every((col: any) => {
+          const text = (col.content || "").replace(/<[^>]*>/g, "").trim();
+          const hasBlocks = Array.isArray(col.blocks) && col.blocks.length > 0;
+          return !text && !hasBlocks;
+        })
+      );
     }
-    return false;
-  });
+  } catch (e) {
+    // Not JSON — legacy/plain HTML content, fall through to a tag-stripped check.
+  }
+  return !value.replace(/<[^>]*>/g, "").trim();
+};
+
+const Admin: React.FC = () => {
+  const [adminSession, setAdminSessionState] = useState<AdminSession | null>(() => loadAdminSession());
+  const isAuthenticated = !!adminSession;
+  // Pre-login bootstrap state: is the admin_users table missing, or does it
+  // exist but have zero rows yet (first run — needs an Owner account created)?
+  const [adminBootstrapChecked, setAdminBootstrapChecked] = useState(false);
+  const [adminUsersTableMissing, setAdminUsersTableMissing] = useState(false);
+  const [needsOwnerSetup, setNeedsOwnerSetup] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [loginLoading, setLoginLoading] = useState(false);
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [sqlCopied, setSqlCopied] = useState(false);
+  const [mustChangePassword, setMustChangePassword] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [activeTab, setActiveTab] = useState<
-    "blog" | "duaa" | "products" | "orders" | "services" | "testimonials" | "database" | "sections" | "banners" | "users" | "email"
-  >("blog");
+    "blog" | "duaa" | "products" | "orders" | "services" | "testimonials" | "faqs" | "reviews" | "database" | "sections" | "pages" | "banners" | "nav_menus" | "users" | "email" | "pray_community" | "donations" | "spiritual_requests" | "analytics" | "settings"
+  >("analytics");
+  // "Spiritual Requests" is a parent tab with a dropdown of per-service
+  // sub-categories (Dua, Wazaif, Istikhara, ...) — the exact same categories
+  // shown under Admin > Users & Leads, so clicking one here shows the same
+  // `_form_lead_` data, not a different/empty data source. null = show the
+  // overview (blog-submitted Spiritual Solution Requests); a category name =
+  // show that category's full request detail table instead.
+  const [isSpiritualMenuOpen, setIsSpiritualMenuOpen] = useState(false);
+  const [spiritualSubCategory, setSpiritualSubCategory] = useState<string | null>(null);
+  const [spiritualCategories, setSpiritualCategories] = useState<string[]>([]);
+  // "Page Sections" is likewise a parent tab with Pages / Home Banners / Nav
+  // Menus nested under it as a dropdown.
+  const [isSectionsMenuOpen, setIsSectionsMenuOpen] = useState(false);
   const [serviceCategories, setServiceCategories] = useState<
     {
       id: string;
@@ -139,7 +274,37 @@ const Admin: React.FC = () => {
     status: "draft",
     displayPage: "all",
     displaySection: "all",
+    slug: "",
+    seoKeywords: "",
+    featuredPages: [],
+    tags: [],
+    metaTitle: "",
+    metaDescription: "",
+    canonicalUrl: "",
+    ogImage: "",
+    noindex: false,
   });
+  const [isAddingBlogCategory, setIsAddingBlogCategory] = useState(false);
+  const [isSavingBlogCategory, setIsSavingBlogCategory] = useState(false);
+  const [showArticlePreview, setShowArticlePreview] = useState(false);
+  const [showProductPreview, setShowProductPreview] = useState(false);
+  // Aura Healing + Spiritual Services pages this post can be "featured" on
+  // (components/DynamicPageArticles.tsx renders the picks on each page).
+  const [featurablePageGroups, setFeaturablePageGroups] = useState<FeaturablePageGroup[]>([]);
+
+  useEffect(() => {
+    fetchFeaturablePageGroups().then(setFeaturablePageGroups).catch(() => setFeaturablePageGroups([]));
+  }, []);
+
+  const toggleFeaturedPage = (pageTarget: string) => {
+    setBlogForm((prev) => {
+      const current = prev.featuredPages || [];
+      const next = current.includes(pageTarget)
+        ? current.filter((t) => t !== pageTarget)
+        : [...current, pageTarget];
+      return { ...prev, featuredPages: next };
+    });
+  };
 
   const handleSwitchToBlogCreate = () => {
     fetchPosts();
@@ -155,7 +320,17 @@ const Admin: React.FC = () => {
       status: "draft",
       displayPage: "all",
       displaySection: "all",
+      slug: "",
+      seoKeywords: "",
+      featuredPages: [],
+      tags: [],
+      metaTitle: "",
+      metaDescription: "",
+      canonicalUrl: "",
+      ogImage: "",
+      noindex: false,
     });
+    setIsAddingBlogCategory(false);
     setBlogView("form");
   };
 
@@ -170,25 +345,56 @@ const Admin: React.FC = () => {
     
     let parsedDisplayPage = "all";
     let parsedDisplaySection = "all";
+    let parsedCoverWidth: number | undefined;
+    let parsedCoverHeight: number | undefined;
+    let parsedCoverCropX: number | undefined;
+    let parsedCoverCropY: number | undefined;
+    let parsedCoverCropWidth: number | undefined;
+    let parsedCoverCropHeight: number | undefined;
+    let parsedSlug: string | undefined;
+    let parsedSeoKeywords: string | undefined;
+    let parsedFeaturedPages: string[] = [];
+    let parsedTags: string[] = [];
+    let parsedMetaTitle: string | undefined;
+    let parsedMetaDescription: string | undefined;
+    let parsedCanonicalUrl: string | undefined;
+    let parsedOgImage: string | undefined;
+    let parsedNoindex = false;
     let parsedDate = post.date || new Date().toISOString().slice(0, 16);
-    
+
+    const applyParsed = (parsed: any) => {
+      if (parsed.displayPage) parsedDisplayPage = parsed.displayPage;
+      if (parsed.displaySection) parsedDisplaySection = parsed.displaySection;
+      if (typeof parsed.coverWidth === "number") parsedCoverWidth = parsed.coverWidth;
+      if (typeof parsed.coverHeight === "number") parsedCoverHeight = parsed.coverHeight;
+      if (typeof parsed.coverCropX === "number") parsedCoverCropX = parsed.coverCropX;
+      if (typeof parsed.coverCropY === "number") parsedCoverCropY = parsed.coverCropY;
+      if (typeof parsed.coverCropWidth === "number") parsedCoverCropWidth = parsed.coverCropWidth;
+      if (typeof parsed.coverCropHeight === "number") parsedCoverCropHeight = parsed.coverCropHeight;
+      if (typeof parsed.slug === "string") parsedSlug = parsed.slug;
+      if (typeof parsed.seoKeywords === "string") parsedSeoKeywords = parsed.seoKeywords;
+      if (Array.isArray(parsed.featuredPages)) parsedFeaturedPages = parsed.featuredPages;
+      if (Array.isArray(parsed.tags)) parsedTags = parsed.tags;
+      if (typeof parsed.metaTitle === "string") parsedMetaTitle = parsed.metaTitle;
+      if (typeof parsed.metaDescription === "string") parsedMetaDescription = parsed.metaDescription;
+      if (typeof parsed.canonicalUrl === "string") parsedCanonicalUrl = parsed.canonicalUrl;
+      if (typeof parsed.ogImage === "string") parsedOgImage = parsed.ogImage;
+      if (typeof parsed.noindex === "boolean") parsedNoindex = parsed.noindex;
+    };
+
     // Parse related_ids specifically array safely
     if (post.relatedIds && Array.isArray(post.relatedIds)) {
         if (post.relatedIds.length > 0) {
             try {
-                const parsed = JSON.parse(post.relatedIds[0]);
-                if (parsed.displayPage) parsedDisplayPage = parsed.displayPage;
-                if (parsed.displaySection) parsedDisplaySection = parsed.displaySection;
+                applyParsed(JSON.parse(post.relatedIds[0]));
             } catch(e) {}
         }
     } else if (post.relatedIds && typeof post.relatedIds === 'string') {
         try {
-            const parsed = JSON.parse(post.relatedIds);
-            if (parsed.displayPage) parsedDisplayPage = parsed.displayPage;
-            if (parsed.displaySection) parsedDisplaySection = parsed.displaySection;
+            applyParsed(JSON.parse(post.relatedIds));
         } catch(e) {}
     }
-    
+
     setBlogForm({
       title: post.title || "",
       excerpt: post.excerpt || "",
@@ -200,7 +406,26 @@ const Admin: React.FC = () => {
       status: post.status || "draft",
       displayPage: parsedDisplayPage,
       displaySection: parsedDisplaySection,
+      coverWidth: parsedCoverWidth,
+      coverHeight: parsedCoverHeight,
+      coverCropX: parsedCoverCropX,
+      coverCropY: parsedCoverCropY,
+      coverCropWidth: parsedCoverCropWidth,
+      coverCropHeight: parsedCoverCropHeight,
+      slug: parsedSlug || slugify(post.title || ""),
+      seoKeywords: parsedSeoKeywords || "",
+      featuredPages: parsedFeaturedPages,
+      tags: parsedTags,
+      metaTitle: parsedMetaTitle || "",
+      metaDescription: parsedMetaDescription || "",
+      canonicalUrl: parsedCanonicalUrl || "",
+      ogImage: parsedOgImage || "",
+      noindex: parsedNoindex,
     });
+    setIsAddingBlogCategory(
+      !!post.category &&
+        !posts.some((p) => p.category === "_blog_category_" && p.title === post.category)
+    );
     setBlogView("form");
   };
 
@@ -223,7 +448,49 @@ const Admin: React.FC = () => {
 
   const handleSavePost = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsLoading(true);
+
+    const missingFields: string[] = [];
+    if (!blogForm.title.trim()) missingFields.push("Title");
+    if (!blogForm.excerpt.trim()) missingFields.push("Excerpt");
+    if (!blogForm.author.trim()) missingFields.push("Author");
+    if (!blogForm.date.trim()) missingFields.push("Schedule Date & Time");
+    if (!blogForm.category.trim()) missingFields.push("Category");
+    if (isRichTextContentEmpty(blogForm.content)) missingFields.push("Full Content");
+
+    if (missingFields.length > 0) {
+      setErrorNotification(
+        `Please fill in the required field${missingFields.length > 1 ? "s" : ""}: ${missingFields.join(", ")}.`
+      );
+      setTimeout(() => setErrorNotification(null), 6000);
+      return;
+    }
+
+    setIsSavingPost(true);
+
+    const categoryExists = posts.some(
+      (p) => p.category === "_blog_category_" && p.title === blogForm.category
+    );
+    if (blogForm.category && !categoryExists) {
+      const { error: categoryError } = await supabase.from("posts").insert([
+        {
+          title: blogForm.category,
+          category: "_blog_category_",
+          status: "published",
+          excerpt: "",
+          content: "",
+        },
+      ]);
+      if (categoryError) {
+        console.warn("Error creating category: " + categoryError.message);
+        checkTableError(categoryError, "posts");
+        setErrorNotification(
+          `Failed to save the category "${blogForm.category}": ${categoryError.message || "Unknown error"}.`
+        );
+        setIsSavingPost(false);
+        setTimeout(() => setErrorNotification(null), 8000);
+        return;
+      }
+    }
 
     if (editPostId) {
       const { error } = await supabase
@@ -237,12 +504,35 @@ const Admin: React.FC = () => {
           image_url: blogForm.imageUrl,
           category: blogForm.category,
           status: blogForm.status,
-          related_ids: [JSON.stringify({ displayPage: blogForm.displayPage || "all", displaySection: blogForm.displaySection || "all" })],
+          related_ids: [JSON.stringify({
+            displayPage: blogForm.displayPage || "all",
+            displaySection: blogForm.displaySection || "all",
+            coverWidth: blogForm.coverWidth,
+            coverHeight: blogForm.coverHeight,
+            coverCropX: blogForm.coverCropX,
+            coverCropY: blogForm.coverCropY,
+            coverCropWidth: blogForm.coverCropWidth,
+            coverCropHeight: blogForm.coverCropHeight,
+            slug: blogForm.slug || slugify(blogForm.title),
+            seoKeywords: blogForm.seoKeywords || "",
+            featuredPages: blogForm.featuredPages || [],
+            tags: blogForm.tags || [],
+            metaTitle: blogForm.metaTitle || "",
+            metaDescription: blogForm.metaDescription || "",
+            canonicalUrl: blogForm.canonicalUrl || "",
+            ogImage: blogForm.ogImage || "",
+            noindex: !!blogForm.noindex,
+          })],
         })
         .eq("id", editPostId);
 
       if (error) {
         console.warn("Error updating post: " + error.message);
+        checkTableError(error, "posts");
+        setErrorNotification(
+          `Failed to update "${blogForm.title}": ${error.message || "Unknown error"}.`
+        );
+        setTimeout(() => setErrorNotification(null), 8000);
       } else {
         setNotification("Post updated successfully!");
         handleSwitchToBlogList();
@@ -260,12 +550,35 @@ const Admin: React.FC = () => {
           image_url: blogForm.imageUrl,
           category: blogForm.category,
           status: blogForm.status,
-          related_ids: [JSON.stringify({ displayPage: blogForm.displayPage || "all", displaySection: blogForm.displaySection || "all" })],
+          related_ids: [JSON.stringify({
+            displayPage: blogForm.displayPage || "all",
+            displaySection: blogForm.displaySection || "all",
+            coverWidth: blogForm.coverWidth,
+            coverHeight: blogForm.coverHeight,
+            coverCropX: blogForm.coverCropX,
+            coverCropY: blogForm.coverCropY,
+            coverCropWidth: blogForm.coverCropWidth,
+            coverCropHeight: blogForm.coverCropHeight,
+            slug: blogForm.slug || slugify(blogForm.title),
+            seoKeywords: blogForm.seoKeywords || "",
+            featuredPages: blogForm.featuredPages || [],
+            tags: blogForm.tags || [],
+            metaTitle: blogForm.metaTitle || "",
+            metaDescription: blogForm.metaDescription || "",
+            canonicalUrl: blogForm.canonicalUrl || "",
+            ogImage: blogForm.ogImage || "",
+            noindex: !!blogForm.noindex,
+          })],
         },
       ]);
 
       if (error) {
         console.warn("Error creating post: " + error.message);
+        checkTableError(error, "posts");
+        setErrorNotification(
+          `Failed to create "${blogForm.title}": ${error.message || "Unknown error"}.`
+        );
+        setTimeout(() => setErrorNotification(null), 8000);
       } else {
         setNotification("Post created successfully!");
         handleSwitchToBlogList();
@@ -273,7 +586,42 @@ const Admin: React.FC = () => {
         setTimeout(() => setNotification(null), 3000);
       }
     }
-    setIsLoading(false);
+    setIsSavingPost(false);
+  };
+
+  const handleAddBlogCategory = async () => {
+    const name = blogForm.category.trim();
+    if (!name) return;
+
+    const existing = posts.find(
+      (p) => p.category === "_blog_category_" && p.title.toLowerCase() === name.toLowerCase()
+    );
+    if (existing) {
+      setBlogForm({ ...blogForm, category: existing.title });
+      setIsAddingBlogCategory(false);
+      return;
+    }
+
+    setIsSavingBlogCategory(true);
+    const { error } = await supabase.from("posts").insert([
+      {
+        title: name,
+        category: "_blog_category_",
+        status: "published",
+        excerpt: "",
+        content: "",
+      },
+    ]);
+    setIsSavingBlogCategory(false);
+
+    if (error) {
+      console.warn("Error creating category: " + error.message);
+      return;
+    }
+
+    await fetchPosts();
+    setBlogForm({ ...blogForm, category: name });
+    setIsAddingBlogCategory(false);
   };
 
   // Duaa State
@@ -374,26 +722,132 @@ const Admin: React.FC = () => {
   const [productForm, setProductForm] = useState<Omit<Product, "id">>({
     name: "",
     price: "",
+    currency: "USD",
     image: "",
     category: "",
     description: "",
+    gallery: [],
+    productType: undefined,
+    colors: [],
+    sizes: [],
+    materials: [],
+    variants: [],
     sku: "",
     salePrice: "",
     saleStart: "",
     saleEnd: "",
+    saleTag: "",
     isOutOfStock: false,
     isBlurBeforeBuy: false,
     isWrapBeforeBuy: false,
     displayArea: "catalog",
     assignedSections: [],
+    isVirtual: false,
+    downloadFilePath: "",
+    slug: "",
+    content: "",
+    metaTitle: "",
+    metaDescription: "",
+    seoKeywords: "",
+    searchTags: "",
+    soldCount: undefined,
+    stockCount: undefined,
+    tagColors: {},
+    coinsReward: undefined,
+    coinsPromoBonus: undefined,
+    coinsPromoEnd: "",
+    isChoice: false,
+    isSuperDeal: false,
+    couponText: "",
   });
+  const [isUploadingDownloadFile, setIsUploadingDownloadFile] = useState(false);
+  const [downloadFileUploadError, setDownloadFileUploadError] = useState("");
+  const [galleryImageInput, setGalleryImageInput] = useState("");
+  // Clothing / Herbs / Cosmetics: draft for the variant (name/color, size or weight-volume) being added
+  const [variantDraft, setVariantDraft] = useState({ name: "", colorHex: "#c48a7a", size: "", image: "", price: "", sku: "" });
+  // Herbs / Cosmetics: "Variant" toggle (does this product have weight/volume options at all?), the
+  // popup that collects every Weight/Volume + Price (+ Shade, for Cosmetics) row, and the rows themselves
+  const [hasMultipleWeights, setHasMultipleWeights] = useState(false);
+  const [showWeightVariantModal, setShowWeightVariantModal] = useState(false);
+  const [extraWeightRows, setExtraWeightRows] = useState<
+    { name: string; colorHex: string; size: string; price: string }[]
+  >([]);
+  // Custom Category combobox (replaces the native <input list> so there's exactly one, functional arrow)
+  const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false);
+  const categoryFieldRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!categoryDropdownOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (categoryFieldRef.current && !categoryFieldRef.current.contains(e.target as Node)) {
+        setCategoryDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [categoryDropdownOpen]);
+
+  // Product Classification Tour (Product Type / Ring Size / Material Type walkthrough)
+  const [showProductTour, setShowProductTour] = useState(false);
+  const [showSeoSection, setShowSeoSection] = useState(false);
+  const [showBlogSeoSection, setShowBlogSeoSection] = useState(false);
+  const [showBlogSeoAdvanced, setShowBlogSeoAdvanced] = useState(false);
+  const [showBlogPlacementSection, setShowBlogPlacementSection] = useState(false);
+  const [showBadgesSection, setShowBadgesSection] = useState(false);
+  const [showCoinsSection, setShowCoinsSection] = useState(false);
+  const [showClassificationSection, setShowClassificationSection] = useState(true);
+  const [showDesignSection, setShowDesignSection] = useState(false);
+  const [showNameSection, setShowNameSection] = useState(true);
+  const [productTourStep, setProductTourStep] = useState(0);
 
   // Database Schema State
   const [missingTables, setMissingTables] = useState<string[]>([]);
   const [sqlInstructions, setSqlInstructions] = useState<string>("");
 
+  // Noor Coins conversion rates (currency -> value of 1 coin in that currency)
+  const [coinRates, setCoinRates] = useState<Record<string, string>>({});
+  const [isSavingCoinRates, setIsSavingCoinRates] = useState(false);
+  const [coinRatesSaved, setCoinRatesSaved] = useState(false);
+
+  useEffect(() => {
+    fetchCoinSettings().then((settings) => {
+      const asStrings: Record<string, string> = {};
+      CURRENCIES.forEach((c) => {
+        asStrings[c.code] = String(settings[c.code] ?? DEFAULT_COIN_VALUE);
+      });
+      setCoinRates(asStrings);
+    });
+  }, []);
+
+  const handleSaveCoinRates = async () => {
+    setIsSavingCoinRates(true);
+    setCoinRatesSaved(false);
+    try {
+      if (!adminSession) throw new Error("Please log in again.");
+      const rows = CURRENCIES.map((c) => ({
+        currency: c.code,
+        coin_value: Math.max(0, parseFloat(coinRates[c.code]) || DEFAULT_COIN_VALUE),
+      }));
+      await adminDb.upsert('coin_settings', rows, adminSession.token, 'currency');
+      setCoinRatesSaved(true);
+      setTimeout(() => setCoinRatesSaved(false), 2500);
+    } catch (err: any) {
+      console.warn('Failed to save Noor Coins rates:', err.message);
+    } finally {
+      setIsSavingCoinRates(false);
+    }
+  };
+
   // Loading States
+  // `isLoading` is shared by every list fetch (products/posts/service categories/
+  // coupons/etc.) across the whole admin panel. Driving a Save/Create button's
+  // disabled+spinner state off it too meant an unrelated background fetch
+  // (e.g. the product list quietly reloading) could leave the post or product
+  // form's own submit button stuck showing "Saving..." even though nothing
+  // was actually being saved. Each form's submit action gets its own flag.
   const [isLoading, setIsLoading] = useState(false);
+  const [isSavingPost, setIsSavingPost] = useState(false);
+  const [isSavingProduct, setIsSavingProduct] = useState(false);
 
   // Blog Form State
   const [editId, setEditId] = useState<string | null>(null);
@@ -411,6 +865,7 @@ const Admin: React.FC = () => {
   const [selectedRelatedIds, setSelectedRelatedIds] = useState<string[]>([]);
 
   const [notification, setNotification] = useState<string | null>(null);
+  const [errorNotification, setErrorNotification] = useState<string | null>(null);
   const [deleteDialog, setDeleteDialog] = useState<{isOpen: boolean, type: string, id: string, message: string}>({isOpen: false, type: '', id: '', message: ''});
 
   const confirmDeleteAction = async () => {
@@ -641,16 +1096,44 @@ const Admin: React.FC = () => {
           id: p.id,
           name: p.name,
           price: p.price,
+          currency: p.currency,
           image: p.image,
           category: p.category,
           description: p.description,
+          gallery: Array.isArray(p.gallery) ? p.gallery : [],
+          productType: p.product_type || undefined,
+          colors: Array.isArray(p.colors) ? p.colors : [],
+          sizes: Array.isArray(p.sizes) ? p.sizes : [],
+          materials: Array.isArray(p.materials) ? p.materials : [],
+          variants: Array.isArray(p.variants) ? p.variants : [],
           sku: p.sku,
           salePrice: p.sale_price,
           saleStart: p.sale_start,
           saleEnd: p.sale_end,
+          saleTag: p.sale_tag,
           isOutOfStock: p.is_out_of_stock,
           isBlurBeforeBuy: p.is_blur_before_buy,
           isWrapBeforeBuy: p.is_wrap_before_buy,
+          isVirtual: p.is_virtual,
+          downloadFilePath: p.download_file_path,
+          slug: p.slug,
+          content: p.content,
+          metaTitle: p.meta_title,
+          metaDescription: p.meta_description,
+          seoKeywords: p.seo_keywords,
+          searchTags: p.search_tags,
+          brand: p.brand,
+          isChoice: p.is_choice,
+          isSuperDeal: p.is_super_deal,
+          couponText: p.coupon_text,
+          rating: p.rating,
+          reviewCount: p.review_count,
+          soldCount: p.sold_count,
+          stockCount: p.stock_count,
+          tagColors: p.tag_colors || {},
+          coinsReward: p.coins_reward,
+          coinsPromoBonus: p.coins_promo_bonus,
+          coinsPromoEnd: p.coins_promo_end,
         }));
         setProducts(mappedProducts);
         localStorage.setItem("sacred_store_products", JSON.stringify(mappedProducts));
@@ -716,23 +1199,118 @@ const Admin: React.FC = () => {
     if (stored) setDailyDuaa(stored);
   };
 
-  const handleLogin = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (username === "admin" && password === "admin123") {
-      setIsAuthenticated(true);
-      if (typeof window !== "undefined") {
-        localStorage.setItem("sacred_admin_logged_in", "true");
+  // Checks (once, before any login attempt) whether the admin_users table
+  // exists yet and, if so, whether it's empty — which means this is the very
+  // first run and whoever is here needs to create the Owner account.
+  useEffect(() => {
+    if (adminSession) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await adminApiFetch("/api/admin/bootstrap-check");
+        if (cancelled) return;
+        setAdminUsersTableMissing(!!data.tableMissing);
+        setNeedsOwnerSetup(!!data.needsOwnerSetup);
+      } catch (e) {
+        console.warn("Failed to check admin_users table:", e);
+      } finally {
+        if (!cancelled) setAdminBootstrapChecked(true);
       }
-    } else {
-      console.warn("Invalid credentials");
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [adminSession]);
+
+  // Once logged in, make sure activeTab always points at a tab this admin can
+  // actually see — relevant right after login, and if an owner later narrows
+  // someone's access while they still have an older tab selected.
+  useEffect(() => {
+    if (adminSession && !canAccessAdminTab(adminSession, activeTab)) {
+      setActiveTab(firstAccessibleTab(adminSession) as typeof activeTab);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adminSession]);
+
+  // Populates the Spiritual Requests dropdown with the exact same
+  // categories Admin > Users & Leads shows, so the two never drift apart.
+  useEffect(() => {
+    if (!adminSession) return;
+    getFormLeadCategories().then(setSpiritualCategories);
+  }, [adminSession]);
+
+  const persistAdminSession = (session: AdminSession) => {
+    setAdminSessionState(session);
+    saveAdminSession(session);
+  };
+
+  const copySetupSql = async () => {
+    try {
+      await navigator.clipboard.writeText(ADMIN_USERS_TABLE_SQL);
+      setSqlCopied(true);
+      setTimeout(() => setSqlCopied(false), 2500);
+    } catch {}
+  };
+
+  const handleCreateOwnerAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError(null);
+    const email = username.trim().toLowerCase();
+    if (!email || !email.includes("@")) {
+      setLoginError("Enter a valid email address.");
+      return;
+    }
+    if (password.length < 8) {
+      setLoginError("Password must be at least 8 characters.");
+      return;
+    }
+    if (password !== confirmPassword) {
+      setLoginError("Passwords do not match.");
+      return;
+    }
+    setLoginLoading(true);
+    try {
+      const data = await adminApiFetch("/api/admin/create-owner", {
+        method: "POST",
+        body: { email, password, confirmPassword },
+      });
+      persistAdminSession({ ...data.session, token: data.token });
+      setUsername("");
+      setPassword("");
+      setConfirmPassword("");
+    } catch (err: any) {
+      setLoginError(err.message || "Something went wrong.");
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError(null);
+    const email = username.trim().toLowerCase();
+    if (!email || !password) {
+      setLoginError("Enter your email and password.");
+      return;
+    }
+    setLoginLoading(true);
+    try {
+      const data = await adminApiFetch("/api/admin/login", { method: "POST", body: { email, password } });
+      persistAdminSession({ ...data.session, token: data.token });
+      setMustChangePassword(!!data.mustChangePassword);
+      setUsername("");
+      setPassword("");
+    } catch (err: any) {
+      setLoginError(err.message || "Invalid email or password.");
+    } finally {
+      setLoginLoading(false);
     }
   };
 
   const handleLogout = () => {
-    setIsAuthenticated(false);
-    if (typeof window !== "undefined") {
-      localStorage.removeItem("sacred_admin_logged_in");
-    }
+    setAdminSessionState(null);
+    clearAdminSession();
+    setMustChangePassword(false);
     setUsername("");
     setPassword("");
   };
@@ -855,24 +1433,79 @@ const Admin: React.FC = () => {
     setProductForm({
       name: "",
       price: "",
+      currency: "USD",
       image: "",
       category: "",
       description: "",
+      gallery: [],
+      productType: undefined,
+      colors: [],
+      sizes: [],
+      materials: [],
+      variants: [],
       sku: "",
       salePrice: "",
       saleStart: "",
       saleEnd: "",
+      saleTag: "",
       isOutOfStock: false,
       isBlurBeforeBuy: false,
       isWrapBeforeBuy: false,
       displayArea: "catalog",
       assignedSections: [],
+      isVirtual: false,
+      downloadFilePath: "",
+      slug: "",
+      content: "",
+      metaTitle: "",
+      metaDescription: "",
+      seoKeywords: "",
+      searchTags: "",
+      soldCount: undefined,
+      stockCount: undefined,
+      tagColors: {},
+      coinsReward: undefined,
+      coinsPromoBonus: undefined,
+      coinsPromoEnd: "",
+      isChoice: false,
+      isSuperDeal: false,
+      couponText: "",
     });
+    setGalleryImageInput("");
+    setDownloadFileUploadError("");
+    setVariantDraft({ name: "", colorHex: "#c48a7a", size: "", image: "", price: "", sku: "" });
+    setHasMultipleWeights(false);
+    setExtraWeightRows([]);
+    setShowWeightVariantModal(false);
   };
+
+  const PRODUCT_TOUR_SEEN_KEY = "jkk_admin_product_tour_seen";
 
   const handleSwitchToProductCreate = () => {
     resetProductForm();
     setProductView("form");
+    try {
+      if (!localStorage.getItem(PRODUCT_TOUR_SEEN_KEY)) {
+        setProductTourStep(0);
+        setShowProductTour(true);
+      }
+    } catch {
+      // localStorage unavailable — simply skip the auto-tour, it's still reachable via the help icon
+    }
+  };
+
+  const openProductTour = () => {
+    setProductTourStep(0);
+    setShowProductTour(true);
+  };
+
+  const closeProductTour = () => {
+    setShowProductTour(false);
+    try {
+      localStorage.setItem(PRODUCT_TOUR_SEEN_KEY, "1");
+    } catch {
+      // ignore — not critical if this doesn't persist
+    }
   };
 
   const handleSwitchToProductList = () => {
@@ -885,20 +1518,77 @@ const Admin: React.FC = () => {
     setProductForm({
       name: product.name,
       price: product.price,
+      currency: product.currency || "USD",
       image: product.image,
       category: product.category,
       description: product.description || "",
+      gallery: product.gallery || [],
+      productType: product.productType || undefined,
+      colors: product.colors || [],
+      sizes: product.sizes || [],
+      materials: product.materials || [],
+      variants: product.variants || [],
       sku: product.sku || "",
       salePrice: product.salePrice || "",
       saleStart: product.saleStart || "",
       saleEnd: product.saleEnd || "",
+      saleTag: product.saleTag || "",
       isOutOfStock: product.isOutOfStock || false,
       isBlurBeforeBuy: product.isBlurBeforeBuy || false,
       isWrapBeforeBuy: product.isWrapBeforeBuy || false,
       displayArea: product.displayArea || "catalog",
       assignedSections: product.assignedSections || [],
+      isVirtual: product.isVirtual || false,
+      downloadFilePath: product.downloadFilePath || "",
+      slug: product.slug || "",
+      content: product.content || "",
+      metaTitle: product.metaTitle || "",
+      metaDescription: product.metaDescription || "",
+      seoKeywords: product.seoKeywords || "",
+      searchTags: product.searchTags || "",
+      soldCount: product.soldCount,
+      stockCount: product.stockCount,
+      tagColors: product.tagColors || {},
+      coinsReward: product.coinsReward,
+      coinsPromoBonus: product.coinsPromoBonus,
+      coinsPromoEnd: product.coinsPromoEnd || "",
+      isChoice: product.isChoice || false,
+      isSuperDeal: product.isSuperDeal || false,
+      couponText: product.couponText || "",
     });
+    setGalleryImageInput("");
+    setDownloadFileUploadError("");
+    setVariantDraft({ name: "", colorHex: "#c48a7a", size: "", image: "", price: "", sku: "" });
+    setHasMultipleWeights((product.variants || []).length > 0);
+    setExtraWeightRows([]);
+    setShowWeightVariantModal(false);
     setProductView("form");
+  };
+
+  const handleDownloadFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // allow re-selecting the same file name later
+    if (!file) return;
+
+    setDownloadFileUploadError("");
+    setIsUploadingDownloadFile(true);
+    try {
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+      const path = `downloads/${Date.now()}_${safeName}`;
+      const { error } = await supabase.storage.from(DOWNLOADS_BUCKET).upload(path, file, {
+        cacheControl: "3600",
+        upsert: false,
+      });
+      if (error) throw error;
+      setProductForm((prev) => ({ ...prev, downloadFilePath: path }));
+    } catch (err: any) {
+      console.warn("Failed to upload download file:", err);
+      setDownloadFileUploadError(
+        err?.message || "Upload failed. Make sure the 'product-downloads' storage bucket exists."
+      );
+    } finally {
+      setIsUploadingDownloadFile(false);
+    }
   };
 
   const handleQuickChangeDisplayArea = async (product: Product, newArea: Product["displayArea"]) => {
@@ -914,7 +1604,8 @@ const Admin: React.FC = () => {
     setTimeout(() => setNotification(null), 3000);
 
     try {
-      await supabase.from("products").update({ display_area: newArea }).eq("id", product.id);
+      if (!adminSession) throw new Error("Please log in again.");
+      await adminDb.update("products", product.id, { display_area: newArea }, adminSession.token);
     } catch (e) {
       console.warn(e);
     }
@@ -1075,9 +1766,11 @@ const Admin: React.FC = () => {
       console.warn(e);
     }
 
-    const { error } = await supabase.from("products").delete().eq("id", id);
-    if (error) {
-      console.warn("Error deleting product from Supabase: " + (error.message || "Unknown error"));
+    try {
+      if (!adminSession) throw new Error("Please log in again.");
+      await adminDb.remove("products", id, adminSession.token);
+    } catch (e: any) {
+      console.warn("Error deleting product from Supabase: " + (e.message || "Unknown error"));
     }
     setNotification("Product deleted successfully.");
     setTimeout(() => setNotification(null), 3000);
@@ -1096,7 +1789,8 @@ const Admin: React.FC = () => {
       console.warn(e);
     }
     try {
-      await supabase.from("products").update({ is_out_of_stock: nextStock }).eq("id", product.id);
+      if (!adminSession) throw new Error("Please log in again.");
+      await adminDb.update("products", product.id, { is_out_of_stock: nextStock }, adminSession.token);
     } catch (e) {
       console.warn(e);
     }
@@ -1104,73 +1798,222 @@ const Admin: React.FC = () => {
     setTimeout(() => setNotification(null), 3000);
   };
 
+  const handleAddGalleryImage = () => {
+    const url = galleryImageInput.trim();
+    if (!url) return;
+    setProductForm((prev) => ({ ...prev, gallery: [...(prev.gallery || []), url] }));
+    setGalleryImageInput("");
+  };
+
+  const handleRemoveGalleryImage = (index: number) => {
+    setProductForm((prev) => ({
+      ...prev,
+      gallery: (prev.gallery || []).filter((_, i) => i !== index),
+    }));
+  };
+
+  /** Mirrors WooCommerce's variable-product behavior: the base Price becomes a read-only
+   *  "from" price — the lowest variant price — once variants exist, so catalog/listing cards
+   *  (which read the base `price` field) show a sensible starting price automatically. */
+  const syncBasePriceFromVariants = (variants: ProductVariantOption[]) => {
+    const amounts = variants.map((v) => parsePriceNumber(v.price)).filter((n): n is number => n !== null);
+    if (amounts.length === 0) return;
+    setProductForm((prev) => ({ ...prev, price: formatPrice(Math.min(...amounts), prev.currency) }));
+  };
+
+  const addExtraWeightRow = () =>
+    setExtraWeightRows((prev) => [...prev, { name: "", colorHex: "#c48a7a", size: "", price: "" }]);
+
+  const updateExtraWeightRow = (index: number, field: "name" | "colorHex" | "size" | "price", value: string) =>
+    setExtraWeightRows((prev) => prev.map((row, i) => (i === index ? { ...row, [field]: value } : row)));
+
+  const removeExtraWeightRow = (index: number) =>
+    setExtraWeightRows((prev) => prev.filter((_, i) => i !== index));
+
+  const closeWeightVariantModal = () => {
+    setShowWeightVariantModal(false);
+    // Only drop back to "No" if nothing has actually been saved yet
+    setHasMultipleWeights((productForm.variants || []).length > 0);
+    setExtraWeightRows([]);
+  };
+
+  const handleAddVariant = () => {
+    const isWeighted = productForm.productType === "Herbs" || productForm.productType === "Cosmetics";
+
+    if (isWeighted) {
+      const newVariants: ProductVariantOption[] = [];
+      extraWeightRows.forEach((row) => {
+        const rowName = row.name.trim();
+        const rowSize = row.size.trim();
+        const rowPrice = row.price.trim();
+        if (rowSize && rowPrice) {
+          newVariants.push({
+            name: rowName || undefined,
+            colorHex: rowName ? row.colorHex : undefined,
+            size: rowSize,
+            price: rowPrice,
+          });
+        }
+      });
+      if (newVariants.length === 0) return;
+      const updatedVariants = [...(productForm.variants || []), ...newVariants];
+      setProductForm((prev) => ({ ...prev, variants: updatedVariants }));
+      syncBasePriceFromVariants(updatedVariants);
+      setExtraWeightRows([]);
+      setShowWeightVariantModal(false);
+      return;
+    }
+
+    const name = variantDraft.name.trim();
+    const size = variantDraft.size.trim();
+    const image = variantDraft.image.trim();
+    if (!name && !size) return;
+    const newVariant: ProductVariantOption = {
+      name: name || undefined,
+      colorHex: name ? variantDraft.colorHex : undefined,
+      size: size || undefined,
+      image: image || undefined,
+    };
+    const updatedVariants = [...(productForm.variants || []), newVariant];
+    setProductForm((prev) => ({ ...prev, variants: updatedVariants }));
+    setVariantDraft({ name: "", colorHex: "#c48a7a", size: "", image: "", price: "", sku: "" });
+  };
+
+  const handleRemoveVariant = (index: number) => {
+    const updatedVariants = (productForm.variants || []).filter((_, i) => i !== index);
+    setProductForm((prev) => ({ ...prev, variants: updatedVariants }));
+    if (updatedVariants.length > 0) syncBasePriceFromVariants(updatedVariants);
+  };
+
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsLoading(true);
+    setIsSavingProduct(true);
 
-    const newProduct: Product = {
-      id: editProductId || `prod_${Date.now()}`,
+    const buildProduct = (id: string): Product => ({
+      id,
       name: productForm.name,
       price: productForm.price,
+      currency: productForm.currency || "USD",
       image: productForm.image,
       category: productForm.category,
       description: productForm.description,
+      gallery: productForm.gallery || [],
+      productType: productForm.productType || undefined,
+      colors: productForm.colors || [],
+      sizes: productForm.sizes || [],
+      materials: productForm.materials || [],
+      variants: productForm.variants || [],
       sku: productForm.sku,
       salePrice: productForm.salePrice,
       saleStart: productForm.saleStart,
       saleEnd: productForm.saleEnd,
+      saleTag: productForm.saleTag || "",
       isOutOfStock: productForm.isOutOfStock,
       isBlurBeforeBuy: productForm.isBlurBeforeBuy,
       isWrapBeforeBuy: productForm.isWrapBeforeBuy,
       displayArea: productForm.displayArea || "catalog",
       assignedSections: productForm.assignedSections || [],
-    };
-
-    let updatedList: Product[];
-    if (editProductId) {
-      updatedList = products.map((p) => (p.id === editProductId ? newProduct : p));
-    } else {
-      updatedList = [newProduct, ...products];
-    }
-    setProducts(updatedList);
-    try {
-      localStorage.setItem("sacred_store_products", JSON.stringify(updatedList));
-      window.dispatchEvent(new CustomEvent("store_products_updated", { detail: updatedList }));
-    } catch (e) {
-      console.warn(e);
-    }
+      isVirtual: productForm.isVirtual || false,
+      downloadFilePath: productForm.downloadFilePath || "",
+      slug: productForm.slug || slugify(productForm.name),
+      content: productForm.content || "",
+      metaTitle: productForm.metaTitle || "",
+      metaDescription: productForm.metaDescription || "",
+      seoKeywords: productForm.seoKeywords || "",
+      searchTags: productForm.searchTags || "",
+      soldCount: typeof productForm.soldCount === "number" ? productForm.soldCount : undefined,
+      stockCount: typeof productForm.stockCount === "number" ? productForm.stockCount : undefined,
+      tagColors: productForm.tagColors || {},
+      coinsReward: typeof productForm.coinsReward === "number" ? productForm.coinsReward : undefined,
+      coinsPromoBonus: typeof productForm.coinsPromoBonus === "number" ? productForm.coinsPromoBonus : undefined,
+      coinsPromoEnd: productForm.coinsPromoEnd || undefined,
+      isChoice: productForm.isChoice || false,
+      isSuperDeal: productForm.isSuperDeal || false,
+      couponText: productForm.couponText || "",
+      // Rating & review count are aggregated from customer reviews (see the Product Reviews
+      // tab) — carried over as-is so saving the product form never clobbers them.
+      rating: products.find((p) => p.id === editProductId)?.rating,
+      reviewCount: products.find((p) => p.id === editProductId)?.reviewCount,
+    });
 
     // Map camelCase to snake_case for Supabase
     const payload = {
       name: productForm.name,
       price: productForm.price,
+      currency: productForm.currency || "USD",
       image: productForm.image,
       category: productForm.category,
       description: productForm.description,
+      gallery: productForm.gallery || [],
+      product_type: productForm.productType || null,
+      colors: productForm.colors || [],
+      sizes: productForm.sizes || [],
+      materials: productForm.materials || [],
+      variants: productForm.variants || [],
       sku: productForm.sku,
       sale_price: productForm.salePrice,
       sale_start: productForm.saleStart,
       sale_end: productForm.saleEnd,
+      sale_tag: productForm.saleTag || "",
       is_out_of_stock: productForm.isOutOfStock,
       is_blur_before_buy: productForm.isBlurBeforeBuy,
       is_wrap_before_buy: productForm.isWrapBeforeBuy,
       display_area: productForm.displayArea || "catalog",
       assigned_sections: productForm.assignedSections || [],
+      is_virtual: productForm.isVirtual || false,
+      download_file_path: productForm.downloadFilePath || null,
+      slug: productForm.slug || slugify(productForm.name),
+      content: productForm.content || "",
+      meta_title: productForm.metaTitle || "",
+      meta_description: productForm.metaDescription || "",
+      seo_keywords: productForm.seoKeywords || "",
+      search_tags: productForm.searchTags || "",
+      sold_count: typeof productForm.soldCount === "number" ? productForm.soldCount : null,
+      stock_count: typeof productForm.stockCount === "number" ? productForm.stockCount : null,
+      tag_colors: productForm.tagColors || {},
+      coins_reward: typeof productForm.coinsReward === "number" ? productForm.coinsReward : 0,
+      coins_promo_bonus: typeof productForm.coinsPromoBonus === "number" ? productForm.coinsPromoBonus : null,
+      coins_promo_end: productForm.coinsPromoEnd || null,
+      is_choice: productForm.isChoice || false,
+      is_super_deal: productForm.isSuperDeal || false,
+      coupon_text: productForm.couponText || "",
     };
 
     let error;
+    // The id actually assigned to this row in the database — may end up different
+    // from `editProductId` below (see the fallback-insert cases), so local state and
+    // future edits always track the real row instead of a dangling local-only id.
+    let savedId = editProductId || "";
+    // `products.id` is a `uuid` column. Any product that only ever existed in this
+    // browser's local-storage/static fallback copy (bundled demo data's "1", "2", …,
+    // or one created by this very form before this fix shipped — it used to hand out
+    // `prod_<timestamp>` ids that were never written to Supabase) carries an id that
+    // isn't a valid uuid. Matching `.eq("id", ...)` against a uuid column with such a
+    // value throws a cast error straight out of the update call, before we'd even get
+    // to check "did this match a row" — so those ids must skip the update attempt
+    // entirely and go straight to insert, where Postgres assigns a real uuid.
+    const isUuid = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
     try {
-      if (editProductId) {
-        const { error: updateError } = await supabase
-          .from("products")
-          .update(payload)
-          .eq("id", editProductId);
-        error = updateError;
+      if (!adminSession) throw new Error("Please log in again.");
+      if (editProductId && isUuid(editProductId)) {
+        // `.update()` alone doesn't fail and reports no error when the id matches zero
+        // rows — which happens for a real-looking uuid that was deleted from (or never
+        // made it into) the table, e.g. a row added while Supabase was unreachable.
+        // That silently "succeeded" while writing nothing, which is exactly what made
+        // edits look saved but never persist. The returned rows let us see how many the
+        // update actually touched so we can insert it instead when it was zero.
+        const { data: updatedRows } = await adminDb.update("products", editProductId, payload, adminSession.token);
+        if (!updatedRows || updatedRows.length === 0) {
+          const { data: insertedRows } = await adminDb.insert("products", [payload], adminSession.token);
+          if (insertedRows && insertedRows[0]) {
+            savedId = insertedRows[0].id;
+          }
+        }
       } else {
-        const { error: insertError } = await supabase
-          .from("products")
-          .insert([payload]);
-        error = insertError;
+        const { data: insertedRows } = await adminDb.insert("products", [payload], adminSession.token);
+        if (insertedRows && insertedRows[0]) {
+          savedId = insertedRows[0].id;
+        }
       }
     } catch (err: any) {
       error = err;
@@ -1178,6 +2021,38 @@ const Admin: React.FC = () => {
 
     if (error) {
       console.warn("Supabase sync warning for product:", error);
+      // Flags the "products" table in the Database Setup tab's missing-table banner when
+      // this is a schema mismatch (e.g. a column the form writes to that the live table
+      // doesn't have yet), the same way every other table's save errors already do.
+      checkTableError(error, "products");
+      setErrorNotification(
+        `Failed to save "${productForm.name}" to the database: ${error.message || "Unknown error"}. Your change is only visible in this browser until this is fixed — check the Database Setup tab.`
+      );
+      setIsSavingProduct(false);
+      setTimeout(() => setErrorNotification(null), 8000);
+      return;
+    }
+
+    if (!savedId) {
+      // Should only happen if the insert succeeded but somehow returned no row
+      // (e.g. a stricter RLS select policy) — fall back to a local-only id so the
+      // admin at least sees their change, rather than silently dropping it.
+      savedId = `prod_${Date.now()}`;
+    }
+    const newProduct = buildProduct(savedId);
+
+    // Only reflect the change locally once the database write actually succeeds,
+    // so the admin's own product list can't disagree with the database the way
+    // every other page reads it.
+    const updatedList: Product[] = editProductId
+      ? products.map((p) => (p.id === editProductId ? newProduct : p))
+      : [newProduct, ...products];
+    setProducts(updatedList);
+    try {
+      localStorage.setItem("sacred_store_products", JSON.stringify(updatedList));
+      window.dispatchEvent(new CustomEvent("store_products_updated", { detail: updatedList }));
+    } catch (e) {
+      console.warn(e);
     }
 
     const successMessage = editProductId
@@ -1187,7 +2062,7 @@ const Admin: React.FC = () => {
 
     // Switch view immediately
     handleSwitchToProductList();
-    setIsLoading(false);
+    setIsSavingProduct(false);
 
     // Clear notification after 3 seconds
     setTimeout(() => {
@@ -1280,9 +2155,13 @@ const Admin: React.FC = () => {
     setProductForm({
       name: "",
       price: "",
+      currency: "USD",
       image: "",
       category: categoryName,
       description: "",
+      gallery: [],
+      colors: [],
+      sizes: [],
       sku: "",
       salePrice: "",
       saleStart: "",
@@ -1356,9 +2235,14 @@ const Admin: React.FC = () => {
       product_id: couponForm.productId === "all" ? null : couponForm.productId,
     };
 
-    const { error } = await supabase.from("coupons").insert([payload]);
-
-    if (error) {
+    try {
+      if (!adminSession) throw new Error("Please log in again.");
+      await adminDb.insert("coupons", [payload], adminSession.token);
+      setNotification("Coupon created successfully!");
+      setCouponForm({ code: "", percent: "", productId: "all" });
+      await fetchCoupons();
+      setTimeout(() => setNotification(null), 3000);
+    } catch (error: any) {
       console.warn("Coupon Error:", error);
       checkTableError(error, "coupons");
       console.warn(
@@ -1367,11 +2251,6 @@ const Admin: React.FC = () => {
             ? "The Coupons table is missing. Go to Database Setup tab."
             : error.message),
       );
-    } else {
-      setNotification("Coupon created successfully!");
-      setCouponForm({ code: "", percent: "", productId: "all" });
-      await fetchCoupons();
-      setTimeout(() => setNotification(null), 3000);
     }
     setIsLoading(false);
   };
@@ -1381,22 +2260,139 @@ const Admin: React.FC = () => {
   };
 
   const executeDeleteCoupon = async (id: string) => {
-    const { error } = await supabase.from("coupons").delete().eq("id", id);
-    if (!error) {
+    try {
+      if (!adminSession) throw new Error("Please log in again.");
+      await adminDb.remove("coupons", id, adminSession.token);
       setCoupons((prev) => prev.filter((c) => c.id !== id));
       setNotification("Coupon deleted successfully!");
       setTimeout(() => setNotification(null), 3000);
+    } catch (e) {
+      console.warn(e);
     }
   };
 
   if (!isAuthenticated) {
+    // Still checking whether admin_users exists / has rows — avoid flashing
+    // the wrong form (login vs. first-run owner setup) before we know.
+    if (!adminBootstrapChecked) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-spirit-50 px-4">
+          <Loader2 className="w-8 h-8 text-spirit-400 animate-spin" />
+        </div>
+      );
+    }
+
+    if (adminUsersTableMissing) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-spirit-50 px-4 py-10">
+          <div className="bg-white p-8 rounded-2xl shadow-xl max-w-xl w-full border border-amber-200 text-center">
+            <div className="w-16 h-16 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-4">
+              <AlertTriangle className="w-8 h-8 text-amber-600" />
+            </div>
+            <h2 className="text-2xl font-serif font-bold text-spirit-900">One-time setup needed</h2>
+            <p className="text-gray-500 text-sm mt-2 mb-5">
+              The <code className="bg-gray-100 px-1.5 py-0.5 rounded text-xs">admin_users</code> table doesn't exist
+              yet. Paste this once into your Supabase SQL editor, then reload this page.
+            </p>
+            <div className="relative text-left">
+              <pre className="bg-gray-900 text-emerald-300 text-[11px] rounded-xl p-4 overflow-x-auto whitespace-pre-wrap max-h-72">
+                {ADMIN_USERS_TABLE_SQL}
+              </pre>
+              <button
+                onClick={copySetupSql}
+                className="absolute top-3 right-3 bg-white/10 hover:bg-white/20 text-white text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1.5"
+              >
+                <Copy size={13} /> {sqlCopied ? "Copied!" : "Copy"}
+              </button>
+            </div>
+            <div className="text-center mt-6">
+              <Link to="/" className="text-spirit-600 hover:text-spirit-800 text-sm font-medium transition">
+                &larr; Return to Website
+              </Link>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (needsOwnerSetup) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-spirit-50 px-4">
+          <div className="bg-white p-8 rounded-2xl shadow-xl max-w-md w-full border border-spirit-100">
+            <div className="text-center mb-8">
+              <div className="w-16 h-16 bg-spirit-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                <ShieldCheck className="w-8 h-8 text-spirit-600" />
+              </div>
+              <h2 className="text-2xl font-serif font-bold text-spirit-900">Create Your Owner Account</h2>
+              <p className="text-gray-500 text-sm">
+                No admin account exists yet. Set up the Owner account — it will have full access and can invite other
+                admins later.
+              </p>
+            </div>
+            <form onSubmit={handleCreateOwnerAccount} className="space-y-5">
+              {loginError && (
+                <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
+                  {loginError}
+                </div>
+              )}
+              <div>
+                <label className="block text-sm font-bold text-gray-700 mb-2">Email</label>
+                <input
+                  type="email"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none"
+                  placeholder="you@example.com"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-gray-700 mb-2">Password</label>
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none"
+                  placeholder="At least 8 characters"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-gray-700 mb-2">Confirm Password</label>
+                <input
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none"
+                />
+              </div>
+              <div className="space-y-4">
+                <button
+                  disabled={loginLoading}
+                  className="w-full bg-spirit-900 text-white font-bold py-3 rounded-lg hover:bg-spirit-800 transition disabled:opacity-50"
+                >
+                  {loginLoading ? "Creating..." : "Create Owner Account"}
+                </button>
+                <div className="text-center">
+                  <Link to="/" className="text-spirit-600 hover:text-spirit-800 text-sm font-medium transition">
+                    &larr; Return to Website
+                  </Link>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="min-h-screen flex items-center justify-center bg-spirit-50 px-4">
-        {/* Login Form Code (Unchanged) */}
         <div className="bg-white p-8 rounded-2xl shadow-xl max-w-md w-full border border-spirit-100">
           <div className="text-center mb-8">
-            <div className="w-16 h-16 bg-spirit-100 rounded-full flex items-center justify-center mx-auto mb-4">
-              <Lock className="w-8 h-8 text-spirit-600" />
+            <div className="inline-block bg-black rounded-xl px-5 py-3 mb-4">
+              <img
+                src="/logo.png"
+                alt="Improveaura Logo"
+                className="h-9"
+              />
             </div>
             <h2 className="text-2xl font-serif font-bold text-spirit-900">
               Admin Portal
@@ -1406,33 +2402,52 @@ const Admin: React.FC = () => {
             </p>
           </div>
           <form onSubmit={handleLogin} className="space-y-6">
+            {loginError && (
+              <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
+                {loginError}
+              </div>
+            )}
             <div>
               <label className="block text-sm font-bold text-gray-700 mb-2">
-                Username
+                Email
               </label>
               <input
-                type="text"
+                type="email"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none"
-                placeholder="admin"
+                placeholder="you@example.com"
               />
             </div>
             <div>
               <label className="block text-sm font-bold text-gray-700 mb-2">
                 Password
               </label>
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none"
-                placeholder="admin123"
-              />
+              <div className="relative">
+                <input
+                  type={showLoginPassword ? "text" : "password"}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full px-4 py-3 pr-11 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none"
+                  placeholder="••••••••"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowLoginPassword((v) => !v)}
+                  className="absolute inset-y-0 right-0 flex items-center px-3 text-gray-400 hover:text-spirit-600 transition"
+                  aria-label={showLoginPassword ? "Hide password" : "Show password"}
+                  tabIndex={-1}
+                >
+                  {showLoginPassword ? <EyeOffIcon size={18} /> : <Eye size={18} />}
+                </button>
+              </div>
             </div>
             <div className="space-y-4">
-              <button className="w-full bg-spirit-900 text-white font-bold py-3 rounded-lg hover:bg-spirit-800 transition">
-                Access Dashboard
+              <button
+                disabled={loginLoading}
+                className="w-full bg-spirit-900 text-white font-bold py-3 rounded-lg hover:bg-spirit-800 transition disabled:opacity-50"
+              >
+                {loginLoading ? "Signing in..." : "Access Dashboard"}
               </button>
               <div className="text-center">
                 <Link
@@ -1453,6 +2468,15 @@ const Admin: React.FC = () => {
     if (
       tableName === "products" ||
       tableName === "coupons" ||
+      tableName === "testimonials" ||
+      tableName === "faqs" ||
+      tableName === "reviews" ||
+      tableName === "wishlists" ||
+      tableName === "dashboardPrograms" ||
+      tableName === "noorCoins" ||
+      tableName === "admin_users" ||
+      tableName === "nav_menu_items" ||
+      tableName === "analytics_events" ||
       tableName === "all"
     ) {
       const prodSql = `-- 1. PRODUCTS TABLE SETUP
@@ -1478,9 +2502,39 @@ alter table public.products add column if not exists sku text;
 alter table public.products add column if not exists sale_price text;
 alter table public.products add column if not exists sale_start text;
 alter table public.products add column if not exists sale_end text;
+alter table public.products add column if not exists sale_tag text;
+alter table public.products add column if not exists gallery jsonb default '[]'::jsonb;
 alter table public.products add column if not exists is_out_of_stock boolean default false;
 alter table public.products add column if not exists is_blur_before_buy boolean default false;
 alter table public.products add column if not exists is_wrap_before_buy boolean default false;
+alter table public.products add column if not exists slug text;
+alter table public.products add column if not exists content text;
+alter table public.products add column if not exists meta_title text;
+alter table public.products add column if not exists meta_description text;
+alter table public.products add column if not exists seo_keywords text;
+alter table public.products add column if not exists search_tags text;
+alter table public.products add column if not exists currency text default 'USD';
+alter table public.products add column if not exists colors jsonb default '[]'::jsonb;
+alter table public.products add column if not exists sizes jsonb default '[]'::jsonb;
+alter table public.products add column if not exists product_type text;
+alter table public.products add column if not exists materials jsonb default '[]'::jsonb;
+alter table public.products add column if not exists variants jsonb default '[]'::jsonb;
+alter table public.products add column if not exists brand text;
+alter table public.products add column if not exists is_choice boolean default false;
+alter table public.products add column if not exists is_super_deal boolean default false;
+alter table public.products add column if not exists coupon_text text;
+alter table public.products add column if not exists rating numeric;
+alter table public.products add column if not exists review_count int default 0;
+alter table public.products add column if not exists sold_count int default 0;
+alter table public.products add column if not exists stock_count int;
+alter table public.products add column if not exists tag_colors jsonb default '{}'::jsonb;
+alter table public.products add column if not exists display_area text default 'catalog';
+alter table public.products add column if not exists assigned_sections jsonb default '[]'::jsonb;
+alter table public.products add column if not exists is_virtual boolean default false;
+alter table public.products add column if not exists download_file_path text;
+alter table public.products add column if not exists coins_reward int default 0;
+alter table public.products add column if not exists coins_promo_bonus int;
+alter table public.products add column if not exists coins_promo_end timestamp with time zone;
 
 -- Enable RLS for Products (Drop first to avoid duplication errors)
 alter table public.products enable row level security;
@@ -1497,12 +2551,14 @@ create table if not exists public.service_categories (
   description text,
   image_url text,
   related_products jsonb default '[]'::jsonb,
-  related_articles jsonb default '[]'::jsonb
+  related_articles jsonb default '[]'::jsonb,
+  page_extras jsonb default '{}'::jsonb
 );
 
 -- Add columns if table exists but columns do not
 alter table public.service_categories add column if not exists related_products jsonb default '[]'::jsonb;
 alter table public.service_categories add column if not exists related_articles jsonb default '[]'::jsonb;
+alter table public.service_categories add column if not exists page_extras jsonb default '{}'::jsonb;
 
 alter table public.service_categories enable row level security;
 drop policy if exists "Enable all access for all users" on public.service_categories;
@@ -1549,7 +2605,187 @@ create policy "Enable all access for all users" on public.coupons for all using 
 NOTIFY pgrst, 'reload schema';
 `;
 
+      const testimonialsSql = `
+-- 6. TESTIMONIALS / HAPPY CLIENTS TABLE SETUP
+create table if not exists public.testimonials (
+  id uuid default gen_random_uuid() primary key,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null,
+  name text not null,
+  role text,
+  location text,
+  image_url text,
+  service text,
+  quote text not null,
+  rating int default 5,
+  status text default 'pending'
+);
+-- Enable RLS for Testimonials (Drop first to avoid duplication errors)
+alter table public.testimonials enable row level security;
+drop policy if exists "Enable all access for all users" on public.testimonials;
+create policy "Enable all access for all users" on public.testimonials for all using (true) with check (true);
+`;
+
+      const faqsSql = `
+-- 7. FAQS TABLE SETUP
+create table if not exists public.faqs (
+  id uuid default gen_random_uuid() primary key,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null,
+  question text not null,
+  answer text not null,
+  show_on_faq_page boolean default true,
+  show_on_store_page boolean default false,
+  product_scope text default 'none',
+  product_ids jsonb default '[]'::jsonb,
+  order_index int default 0,
+  status text default 'active'
+);
+-- Enable RLS for FAQs (Drop first to avoid duplication errors)
+alter table public.faqs enable row level security;
+drop policy if exists "Enable all access for all users" on public.faqs;
+create policy "Enable all access for all users" on public.faqs for all using (true) with check (true);
+`;
+
+      const reviewsSql = `
+-- 8. PRODUCT REVIEWS TABLE SETUP
+create table if not exists public.reviews (
+  id uuid default gen_random_uuid() primary key,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null,
+  product_id text not null,
+  customer_name text not null,
+  customer_email text,
+  rating int not null default 5,
+  comment text not null,
+  status text default 'visible'
+);
+-- Enable RLS for Reviews (Drop first to avoid duplication errors)
+alter table public.reviews enable row level security;
+drop policy if exists "Enable all access for all users" on public.reviews;
+create policy "Enable all access for all users" on public.reviews for all using (true) with check (true);
+`;
+
+      const analyticsEventsSql = `
+-- TRAFFIC ANALYTICS TABLE SETUP (first-party pageview tracking)
+create table if not exists public.analytics_events (
+  id uuid default gen_random_uuid() primary key,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null,
+  path text,
+  referrer text,
+  source text,
+  source_category text,
+  device text,
+  browser text,
+  os text,
+  is_bot boolean default false,
+  visitor_id text,
+  session_id text,
+  user_agent text
+);
+-- Enable RLS for Analytics Events (Drop first to avoid duplication errors)
+alter table public.analytics_events enable row level security;
+drop policy if exists "Enable all access for all users" on public.analytics_events;
+create policy "Enable all access for all users" on public.analytics_events for all using (true) with check (true);
+create index if not exists analytics_events_created_at_idx on public.analytics_events (created_at desc);
+`;
+
+      const wishlistsSql = `
+-- 9. USER WISHLISTS TABLE SETUP (customer dashboard)
+create table if not exists public.wishlists (
+  id uuid default gen_random_uuid() primary key,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null,
+  user_id uuid not null,
+  product_id text not null,
+  unique (user_id, product_id)
+);
+-- Enable RLS for Wishlists (Drop first to avoid duplication errors)
+alter table public.wishlists enable row level security;
+drop policy if exists "Enable all access for all users" on public.wishlists;
+create policy "Enable all access for all users" on public.wishlists for all using (true) with check (true);
+`;
+
+      const dashboardProgramsSql = `
+-- 10. CUSTOMER DASHBOARD SPIRITUAL PROGRAMS (3-Day Dua Program, Friday Wazifa, Muraqba)
+create table if not exists public.dua_program_enrollments (
+  id uuid default gen_random_uuid() primary key,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null,
+  user_id uuid not null unique,
+  enrolled_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+alter table public.dua_program_enrollments enable row level security;
+drop policy if exists "Enable all access for all users" on public.dua_program_enrollments;
+create policy "Enable all access for all users" on public.dua_program_enrollments for all using (true) with check (true);
+
+create table if not exists public.wazifa_submissions (
+  id uuid default gen_random_uuid() primary key,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null,
+  user_id uuid not null,
+  wazifa_count int not null
+);
+alter table public.wazifa_submissions enable row level security;
+drop policy if exists "Enable all access for all users" on public.wazifa_submissions;
+create policy "Enable all access for all users" on public.wazifa_submissions for all using (true) with check (true);
+
+create table if not exists public.muraqba_sessions (
+  id uuid default gen_random_uuid() primary key,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null,
+  user_id uuid not null,
+  session_name text
+);
+alter table public.muraqba_sessions enable row level security;
+drop policy if exists "Enable all access for all users" on public.muraqba_sessions;
+create policy "Enable all access for all users" on public.muraqba_sessions for all using (true) with check (true);
+`;
+
+      const noorCoinsSql = `
+-- 11. NOOR COINS (reward wallet): per-currency conversion rate + the earn/redeem ledger
+create table if not exists public.coin_settings (
+  currency text primary key,
+  coin_value numeric not null default 1
+);
+alter table public.coin_settings enable row level security;
+drop policy if exists "Enable all access for all users" on public.coin_settings;
+create policy "Enable all access for all users" on public.coin_settings for all using (true) with check (true);
+
+create table if not exists public.noor_coin_ledger (
+  id uuid default gen_random_uuid() primary key,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null,
+  user_id uuid not null,
+  order_id uuid,
+  type text not null check (type in ('earn', 'redeem', 'adjust')),
+  amount int not null,
+  note text
+);
+alter table public.noor_coin_ledger enable row level security;
+drop policy if exists "Enable all access for all users" on public.noor_coin_ledger;
+create policy "Enable all access for all users" on public.noor_coin_ledger for all using (true) with check (true);
+`;
+
+      const storageSql = `
+-- 12. STORAGE BUCKET for virtual/digital product downloads (private, served via signed URLs)
+insert into storage.buckets (id, name, public)
+values ('product-downloads', 'product-downloads', false)
+on conflict (id) do nothing;
+
+drop policy if exists "Enable all access for all users" on storage.objects;
+create policy "Enable all access for all users" on storage.objects for all
+  using (bucket_id = 'product-downloads')
+  with check (bucket_id = 'product-downloads');
+
+-- 13. SOCIAL MEDIA LINKS (Settings > Social Links)
+-- No new table needed — this reuses the "posts" table created above (step 3),
+-- stored as a single row with category = '_social_links_'. As long as the
+-- posts table from step 3 has been created, there is nothing else to run.
+`;
+
+      if (tableName === "testimonials") return testimonialsSql;
+      if (tableName === "faqs") return faqsSql;
       if (tableName === "coupons") return couponsSql;
+      if (tableName === "reviews") return reviewsSql;
+      if (tableName === "wishlists") return wishlistsSql;
+      if (tableName === "dashboardPrograms") return dashboardProgramsSql;
+      if (tableName === "noorCoins") return noorCoinsSql;
+      if (tableName === "admin_users") return ADMIN_USERS_TABLE_SQL;
+      if (tableName === "nav_menu_items") return NAV_MENU_ITEMS_TABLE_SQL;
+      if (tableName === "analytics_events") return analyticsEventsSql;
       if (tableName !== "all") return prodSql;
 
       const ordersSql = `
@@ -1562,6 +2798,8 @@ create table if not exists public.orders (
   total numeric,
   status text
 );
+alter table public.orders add column if not exists coins_redeemed int default 0;
+alter table public.orders add column if not exists coins_earned int default 0;
 -- Enable RLS for Orders (Drop first to avoid duplication errors)
 alter table public.orders enable row level security;
 drop policy if exists "Enable all access for all users" on public.orders;
@@ -1588,126 +2826,258 @@ alter table public.posts enable row level security;
 drop policy if exists "Enable all access for all users" on public.posts;
 create policy "Enable all access for all users" on public.posts for all using (true) with check (true);`;
 
-      return prodSql + ordersSql + postsSql + couponsSql + servicesSql;
+      return prodSql + ordersSql + postsSql + couponsSql + servicesSql + testimonialsSql + faqsSql + reviewsSql + wishlistsSql + dashboardProgramsSql + noorCoinsSql + storageSql + "\n" + ADMIN_USERS_TABLE_SQL + "\n" + NAV_MENU_ITEMS_TABLE_SQL + "\n" + analyticsEventsSql;
     }
     return "";
   };
 
+  // WooCommerce-style variable pricing: once a product has variant combinations, its base
+  // Price becomes a read-only "from" price computed from them, rather than a manual entry.
+  const variantPriceAmounts = (productForm.variants || [])
+    .map((v) => parsePriceNumber(v.price))
+    .filter((n): n is number => n !== null);
+  const hasPricedVariants = variantPriceAmounts.length > 0;
+  const minVariantPrice = hasPricedVariants ? Math.min(...variantPriceAmounts) : null;
+  const maxVariantPrice = hasPricedVariants ? Math.max(...variantPriceAmounts) : null;
+
+  // One background + text color picker pair for a single badge (Choice/Sale/Sold/Stock/Discount),
+  // with a live preview and a reset-to-default button — shared by every row in the "Badge Colors" box below.
+  const renderTagColorField = (label: string, bgKey: keyof ProductTagColors, textKey: keyof ProductTagColors) => {
+    const bgValue = productForm.tagColors?.[bgKey] || DEFAULT_TAG_COLORS[bgKey];
+    const textValue = productForm.tagColors?.[textKey] || DEFAULT_TAG_COLORS[textKey];
+    const isOverridden = !!(productForm.tagColors?.[bgKey] || productForm.tagColors?.[textKey]);
+    return (
+      <div className="space-y-1.5" key={label}>
+        <div className="flex items-center justify-between">
+          <p className="text-[11px] font-bold text-gray-500 uppercase">{label}</p>
+          {isOverridden && (
+            <button
+              type="button"
+              onClick={() => {
+                const next = { ...(productForm.tagColors || {}) };
+                delete next[bgKey];
+                delete next[textKey];
+                setProductForm({ ...productForm, tagColors: next });
+              }}
+              className="text-[10px] text-gray-400 hover:text-red-500 font-bold"
+            >
+              Reset
+            </button>
+          )}
+        </div>
+        <div className="flex items-center gap-1.5">
+          <input
+            type="color"
+            value={bgValue}
+            onChange={(e) =>
+              setProductForm({
+                ...productForm,
+                tagColors: { ...(productForm.tagColors || {}), [bgKey]: e.target.value },
+              })
+            }
+            className="w-8 h-8 rounded border border-gray-200 cursor-pointer"
+            title="Background color"
+          />
+          <input
+            type="color"
+            value={textValue}
+            onChange={(e) =>
+              setProductForm({
+                ...productForm,
+                tagColors: { ...(productForm.tagColors || {}), [textKey]: e.target.value },
+              })
+            }
+            className="w-8 h-8 rounded border border-gray-200 cursor-pointer"
+            title="Text color"
+          />
+          <span
+            className="text-[10px] font-bold px-1.5 py-0.5 rounded whitespace-nowrap"
+            style={{ backgroundColor: bgValue, color: textValue }}
+          >
+            {label}
+          </span>
+        </div>
+      </div>
+    );
+  };
+
+  const NAV_TABS: { key: Exclude<typeof activeTab, "settings">; label: string; icon: React.ElementType }[] = [
+    { key: "analytics", label: "Traffic Analytics", icon: TrendingUp },
+    { key: "blog", label: "Manage Blog", icon: PenTool },
+    { key: "products", label: "Manage Products", icon: ShoppingBag },
+    { key: "orders", label: "Manage Orders", icon: Package },
+    { key: "services", label: "Manage Services", icon: LayoutDashboard },
+    { key: "duaa", label: "Manage Duaa", icon: ScrollText },
+    { key: "pray_community", label: "Pray Community", icon: HandHeart },
+    { key: "donations", label: "Donations", icon: Heart },
+    { key: "spiritual_requests", label: "Spiritual Requests", icon: Sparkles },
+    { key: "database", label: "Database Setup", icon: Database },
+    { key: "sections", label: "Page Sections", icon: LayoutDashboard },
+    { key: "testimonials", label: "Happy Clients", icon: MessageSquareQuote },
+    { key: "faqs", label: "FAQs", icon: HelpCircle },
+    { key: "reviews", label: "Product Reviews", icon: Star },
+    { key: "users", label: "Users", icon: UsersIcon },
+    { key: "email", label: "Email", icon: MailIcon },
+  ];
+
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col md:flex-row pt-20">
+    <AdminSessionProvider session={adminSession}>
+    <div className="min-h-screen bg-gray-50 flex flex-col md:flex-row">
       {/* Sidebar */}
-      <aside className={`transition-all duration-300 ease-in-out bg-spirit-900 text-white min-h-[300px] md:min-h-screen flex-shrink-0 ${isSidebarOpen ? "w-full md:w-64" : "w-full md:w-20 overflow-hidden"}`}>
-        <div className={`${isSidebarOpen ? "p-6" : "p-4"}`}>
-          <div className={`flex items-center ${isSidebarOpen ? "justify-between" : "justify-center"} mb-8`}>
-            {isSidebarOpen && (
-              <h2 className="text-2xl font-serif font-bold flex items-center whitespace-nowrap">
-                <LayoutDashboard className="mr-2 flex-shrink-0" /> Admin CMS
-              </h2>
-            )}
-            <button
-              onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-              className="p-1 hover:bg-spirit-800 rounded-md transition text-spirit-200"
-            >
-              <Menu size={20} />
-            </button>
-          </div>
+      <aside className={`relative transition-all duration-300 ease-in-out bg-spirit-900 text-white min-h-[300px] md:min-h-screen flex-shrink-0 ${isSidebarOpen ? "w-full md:w-64" : "w-full md:w-20"}`}>
+        {/* Collapse/expand toggle — straddles the sidebar's own edge (half inside,
+            half spilling into the main content), the way most collapsible side panels
+            do, instead of living fully inside or fully outside it. Kept outside the
+            padded+clipped div below so the half that pokes out isn't cut off, and
+            given its own accent treatment (bigger, filled, white ring) so it still
+            reads clearly once the sidebar's collapsed down to just icons. */}
+        <button
+          onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+          title={isSidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+          className={`hidden md:flex absolute -right-3.5 z-20 items-center justify-center rounded-full border-2 border-white shadow-lg transition-all duration-300 ${
+            isSidebarOpen
+              ? "top-[30px] w-7 h-7 bg-spirit-700 hover:bg-accent-600 text-white"
+              : "top-[22px] w-8 h-8 bg-accent-500 hover:bg-accent-600 text-white"
+          }`}
+        >
+          {isSidebarOpen ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}
+        </button>
+        <div className={`overflow-hidden ${isSidebarOpen ? "pl-3 pr-5 py-6" : "p-4"}`}>
           <nav className="space-y-2">
-            <button
-              onClick={() => setActiveTab("blog")}
-              className={`w-full flex items-center ${isSidebarOpen ? "space-x-3 px-4" : "justify-center"} py-3 rounded-lg transition ${activeTab === "blog" ? "bg-spirit-700 text-white" : "text-spirit-200 hover:bg-spirit-800"}`}
-              title="Manage Blog"
+            <Link
+              to="/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`group w-full flex items-center ${isSidebarOpen ? "gap-3 px-4" : "justify-center"} py-3 rounded-xl font-sans font-extrabold text-sm transition-colors text-spirit-200 hover:bg-spirit-800`}
+              title="Visit Website"
             >
-              <PenTool size={20} className="flex-shrink-0" />
-              {isSidebarOpen && <span className="whitespace-nowrap">Manage Blog</span>}
-            </button>
-            <button
-              onClick={() => setActiveTab("products")}
-              className={`w-full flex items-center ${isSidebarOpen ? "space-x-3 px-4" : "justify-center"} py-3 rounded-lg transition ${activeTab === "products" ? "bg-spirit-700 text-white" : "text-spirit-200 hover:bg-spirit-800"}`}
-              title="Manage Products"
-            >
-              <ShoppingBag size={20} className="flex-shrink-0" />
-              {isSidebarOpen && <span className="whitespace-nowrap">Manage Products</span>}
-            </button>
-            <button
-              onClick={() => setActiveTab("orders")}
-              className={`w-full flex items-center ${isSidebarOpen ? "space-x-3 px-4" : "justify-center"} py-3 rounded-lg transition ${activeTab === "orders" ? "bg-spirit-700 text-white" : "text-spirit-200 hover:bg-spirit-800"}`}
-              title="Manage Orders"
-            >
-              <Package size={20} className="flex-shrink-0" />
-              {isSidebarOpen && <span className="whitespace-nowrap">Manage Orders</span>}
-            </button>
-            <button
-              onClick={() => setActiveTab("services")}
-              className={`w-full flex items-center ${isSidebarOpen ? "space-x-3 px-4" : "justify-center"} py-3 rounded-lg transition ${activeTab === "services" ? "bg-spirit-700 text-white" : "text-spirit-200 hover:bg-spirit-800"}`}
-              title="Manage Services"
-            >
-              <LayoutDashboard size={20} className="flex-shrink-0" />
-              {isSidebarOpen && <span className="whitespace-nowrap">Manage Services</span>}
-            </button>
-            <button
-              onClick={() => setActiveTab("duaa")}
-              className={`w-full flex items-center ${isSidebarOpen ? "space-x-3 px-4" : "justify-center"} py-3 rounded-lg transition ${activeTab === "duaa" ? "bg-spirit-700 text-white" : "text-spirit-200 hover:bg-spirit-800"}`}
-              title="Manage Duaa"
-            >
-              <ScrollText size={20} className="flex-shrink-0" />
-              {isSidebarOpen && <span className="whitespace-nowrap">Manage Duaa</span>}
-            </button>
-            <button
-              onClick={() => setActiveTab("database")}
-              className={`w-full flex items-center ${isSidebarOpen ? "space-x-3 px-4" : "justify-center"} py-3 rounded-lg transition ${activeTab === "database" ? "bg-spirit-700 text-white" : "text-spirit-200 hover:bg-spirit-800"}`}
-              title="Database Setup"
-            >
-              <Database size={20} className="flex-shrink-0" />
-              {isSidebarOpen && <span className="whitespace-nowrap">Database Setup</span>}
-            </button>
-            <button
-              onClick={() => setActiveTab("sections")}
-              className={`w-full flex items-center ${isSidebarOpen ? "space-x-3 px-4" : "justify-center"} py-3 rounded-lg transition ${activeTab === "sections" ? "bg-spirit-700 text-white" : "text-spirit-200 hover:bg-spirit-800"}`}
-              title="Page Sections"
-            >
-              <LayoutDashboard size={20} className="flex-shrink-0" />
-              {isSidebarOpen && <span className="whitespace-nowrap">Page Sections</span>}
-            </button>
-            <button
-              onClick={() => setActiveTab("testimonials")}
-              className={`w-full flex items-center ${isSidebarOpen ? "space-x-3 px-4" : "justify-center"} py-3 rounded-lg transition ${activeTab === "testimonials" ? "bg-spirit-700 text-white" : "text-spirit-200 hover:bg-spirit-800"}`}
-              title="Happy Clients"
-            >
-              <MessageSquareQuote size={20} className="flex-shrink-0" />
-              {isSidebarOpen && <span className="whitespace-nowrap">Happy Clients</span>}
-            </button>
-            <button
-              onClick={() => setActiveTab("banners")}
-              className={`w-full flex items-center ${isSidebarOpen ? "space-x-3 px-4" : "justify-center"} py-3 rounded-lg transition ${activeTab === "banners" ? "bg-spirit-700 text-white" : "text-spirit-200 hover:bg-spirit-800"}`}
-              title="Home Banners"
-            >
-              <ImageIcon size={20} className="flex-shrink-0" />
-              {isSidebarOpen && <span className="whitespace-nowrap">Home Banners</span>}
-            </button>
-            <button
-              onClick={() => setActiveTab("users")}
-              className={`w-full flex items-center ${isSidebarOpen ? "space-x-3 px-4" : "justify-center"} py-3 rounded-lg transition ${activeTab === "users" ? "bg-spirit-700 text-white" : "text-spirit-200 hover:bg-spirit-800"}`}
-              title="Users"
-            >
-              <UsersIcon size={20} className="flex-shrink-0" />
-              {isSidebarOpen && <span className="whitespace-nowrap">Users</span>}
-            </button>
-            <button
-              onClick={() => setActiveTab("email")}
-              className={`w-full flex items-center ${isSidebarOpen ? "space-x-3 px-4" : "justify-center"} py-3 rounded-lg transition ${activeTab === "email" ? "bg-spirit-700 text-white" : "text-spirit-200 hover:bg-spirit-800"}`}
-              title="Email"
-            >
-              <MailIcon size={20} className="flex-shrink-0" />
-              {isSidebarOpen && <span className="whitespace-nowrap">Email</span>}
-            </button>
-            <div className="pt-8 border-t border-spirit-800 mt-8">
+              <ExternalLink size={18} className="shrink-0 transition-transform duration-200 group-hover:scale-150" />
+              {isSidebarOpen && <span className="whitespace-nowrap">Visit Website</span>}
+            </Link>
+            {NAV_TABS.filter((item) => canAccessAdminTab(adminSession, item.key)).map((item) => {
+              if (item.key === "spiritual_requests") {
+                return (
+                  <div key={item.key}>
+                    <button
+                      onClick={() => {
+                        setActiveTab("spiritual_requests");
+                        setIsSpiritualMenuOpen((open) => !open);
+                      }}
+                      className={`group w-full flex items-center ${isSidebarOpen ? "gap-3 px-4" : "justify-center"} py-3 rounded-xl font-sans font-extrabold text-sm transition-colors ${activeTab === "spiritual_requests" && !spiritualSubCategory ? "bg-spirit-700 text-white" : "text-spirit-200 hover:bg-spirit-800"}`}
+                      title={item.label}
+                    >
+                      <item.icon size={18} className="shrink-0 transition-transform duration-200 group-hover:scale-150" />
+                      {isSidebarOpen && (
+                        <>
+                          <span className="whitespace-nowrap flex-1 text-left">{item.label}</span>
+                          <ChevronDown
+                            size={16}
+                            className={`shrink-0 transition-transform ${isSpiritualMenuOpen ? "rotate-180" : ""}`}
+                          />
+                        </>
+                      )}
+                    </button>
+                    {isSidebarOpen && isSpiritualMenuOpen && (
+                      <div className="mt-1 ml-4 pl-4 border-l border-spirit-800 space-y-1">
+                        <button
+                          onClick={() => {
+                            setActiveTab("spiritual_requests");
+                            setSpiritualSubCategory(null);
+                          }}
+                          className={`w-full text-left px-3 py-2 rounded-lg text-xs font-bold transition-colors ${activeTab === "spiritual_requests" && !spiritualSubCategory ? "bg-spirit-700 text-white" : "text-spirit-300 hover:bg-spirit-800"}`}
+                        >
+                          Overview
+                        </button>
+                        {spiritualCategories.map((cat) => (
+                          <button
+                            key={cat}
+                            onClick={() => {
+                              setActiveTab("spiritual_requests");
+                              setSpiritualSubCategory(cat);
+                            }}
+                            className={`w-full text-left px-3 py-2 rounded-lg text-xs font-bold transition-colors ${activeTab === "spiritual_requests" && spiritualSubCategory === cat ? "bg-spirit-700 text-white" : "text-spirit-300 hover:bg-spirit-800"}`}
+                          >
+                            {cat === "IsmeAzam" ? "Ism-e-Azam" : cat}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
+              if (item.key === "sections") {
+                const sectionsSubItems: { key: typeof activeTab; label: string }[] = [
+                  { key: "pages", label: "Pages" },
+                  { key: "banners", label: "Home Banners" },
+                  { key: "nav_menus", label: "Nav Menus" },
+                ];
+                return (
+                  <div key={item.key}>
+                    <button
+                      onClick={() => {
+                        setActiveTab("sections");
+                        setIsSectionsMenuOpen((open) => !open);
+                      }}
+                      className={`group w-full flex items-center ${isSidebarOpen ? "gap-3 px-4" : "justify-center"} py-3 rounded-xl font-sans font-extrabold text-sm transition-colors ${activeTab === "sections" ? "bg-spirit-700 text-white" : "text-spirit-200 hover:bg-spirit-800"}`}
+                      title={item.label}
+                    >
+                      <item.icon size={18} className="shrink-0 transition-transform duration-200 group-hover:scale-150" />
+                      {isSidebarOpen && (
+                        <>
+                          <span className="whitespace-nowrap flex-1 text-left">{item.label}</span>
+                          <ChevronDown
+                            size={16}
+                            className={`shrink-0 transition-transform ${isSectionsMenuOpen ? "rotate-180" : ""}`}
+                          />
+                        </>
+                      )}
+                    </button>
+                    {isSidebarOpen && isSectionsMenuOpen && (
+                      <div className="mt-1 ml-4 pl-4 border-l border-spirit-800 space-y-1">
+                        <button
+                          onClick={() => setActiveTab("sections")}
+                          className={`w-full text-left px-3 py-2 rounded-lg text-xs font-bold transition-colors ${activeTab === "sections" ? "bg-spirit-700 text-white" : "text-spirit-300 hover:bg-spirit-800"}`}
+                        >
+                          Overview
+                        </button>
+                        {sectionsSubItems
+                          .filter((sub) => canAccessAdminTab(adminSession, sub.key))
+                          .map((sub) => (
+                            <button
+                              key={sub.key}
+                              onClick={() => setActiveTab(sub.key)}
+                              className={`w-full text-left px-3 py-2 rounded-lg text-xs font-bold transition-colors ${activeTab === sub.key ? "bg-spirit-700 text-white" : "text-spirit-300 hover:bg-spirit-800"}`}
+                            >
+                              {sub.label}
+                            </button>
+                          ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
+              return (
+                <button
+                  key={item.key}
+                  onClick={() => setActiveTab(item.key)}
+                  className={`group w-full flex items-center ${isSidebarOpen ? "gap-3 px-4" : "justify-center"} py-3 rounded-xl font-sans font-extrabold text-sm transition-colors ${activeTab === item.key ? "bg-spirit-700 text-white" : "text-spirit-200 hover:bg-spirit-800"}`}
+                  title={item.label}
+                >
+                  <item.icon size={18} className="shrink-0 transition-transform duration-200 group-hover:scale-150" />
+                  {isSidebarOpen && <span className="whitespace-nowrap">{item.label}</span>}
+                </button>
+              );
+            })}
+            <div className="pt-8 border-t border-spirit-800 mt-8 space-y-2">
               <button
-                onClick={handleLogout}
-                className={`w-full flex items-center ${isSidebarOpen ? "space-x-3 px-4" : "justify-center"} py-3 text-red-300 hover:text-red-100 hover:bg-spirit-800 rounded-lg transition`}
-                title="Logout"
+                onClick={() => setActiveTab("settings")}
+                className={`group w-full flex items-center ${isSidebarOpen ? "gap-3 px-4" : "justify-center"} py-3 rounded-xl font-sans font-extrabold text-sm transition-colors ${activeTab === "settings" ? "bg-spirit-700 text-white" : "text-spirit-200 hover:bg-spirit-800"}`}
+                title="Settings"
               >
-                <LogOut size={20} className="flex-shrink-0" />
-                {isSidebarOpen && <span className="whitespace-nowrap">Logout</span>}
+                <Settings size={18} className="shrink-0 transition-transform duration-200 group-hover:scale-150" />
+                {isSidebarOpen && <span className="whitespace-nowrap">Settings</span>}
               </button>
             </div>
           </nav>
@@ -1716,10 +3086,47 @@ create policy "Enable all access for all users" on public.posts for all using (t
 
       {/* Main Content */}
       <main className="flex-1 p-6 md:p-10 overflow-y-auto w-full transition-all duration-300">
-        {notification && (
-          <div className="mb-6 bg-green-100 border border-green-200 text-green-800 px-4 py-3 rounded-lg flex items-center animate-fade-in">
-            <CircleCheck className="w-5 h-5 mr-2" />
-            {notification}
+        {/* Success/error feedback used to be a banner pinned to the top of the (often long,
+            scrolled-down) page, which made it easy to miss entirely after saving something
+            further down — a centered popup can't be scrolled past. */}
+        {(notification || errorNotification) && (
+          <div
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 backdrop-blur-[1px] px-4 animate-fade-in"
+            onClick={() => {
+              setNotification(null);
+              setErrorNotification(null);
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className={`w-full max-w-sm bg-white rounded-2xl shadow-2xl p-6 text-center border-t-4 ${
+                errorNotification ? "border-red-500" : "border-green-500"
+              }`}
+            >
+              <div
+                className={`w-14 h-14 mx-auto mb-4 rounded-full flex items-center justify-center ${
+                  errorNotification ? "bg-red-100" : "bg-green-100"
+                }`}
+              >
+                {errorNotification ? (
+                  <AlertTriangle className="w-7 h-7 text-red-600" />
+                ) : (
+                  <CircleCheck className="w-7 h-7 text-green-600" />
+                )}
+              </div>
+              <p className={`font-bold leading-snug ${errorNotification ? "text-red-800" : "text-green-800"}`}>
+                {errorNotification || notification}
+              </p>
+              <button
+                onClick={() => {
+                  setNotification(null);
+                  setErrorNotification(null);
+                }}
+                className="mt-5 px-6 py-2 rounded-lg bg-spirit-900 text-white font-bold text-sm hover:bg-spirit-800 transition"
+              >
+                OK
+              </button>
+            </div>
           </div>
         )}
 
@@ -1753,9 +3160,37 @@ create policy "Enable all access for all users" on public.posts for all using (t
           <PageSectionBuilder />
         )}
 
+        {/* PAGES TAB: build any page layout with the same visual builder,
+            then attach it to a menu or sub-menu item ("Add to Menu" on each
+            custom page). */}
+        {activeTab === "pages" && (
+          <PageSectionBuilder defaultTab="custom_pages" />
+        )}
+
         {/* BANNERS TAB */}
         {activeTab === "banners" && (
           <BannersTab />
+        )}
+
+        {/* NAV MENUS TAB */}
+        {activeTab === "nav_menus" && adminSession && (
+          <NavMenuManager
+            session={adminSession}
+            onNotification={(msg) => {
+              setNotification(msg);
+              setTimeout(() => setNotification(null), 3000);
+            }}
+          />
+        )}
+
+        {/* TRAFFIC ANALYTICS TAB */}
+        {activeTab === "analytics" && (
+          <TrafficAnalyticsTab
+            onNotification={(msg) => {
+              setNotification(msg);
+              setTimeout(() => setNotification(null), 3000);
+            }}
+          />
         )}
 
         {/* USERS TAB */}
@@ -1766,6 +3201,18 @@ create policy "Enable all access for all users" on public.posts for all using (t
         {/* EMAIL TAB */}
         {activeTab === "email" && (
           <EmailTab />
+        )}
+
+        {/* SETTINGS TAB (account, admin access, logout) */}
+        {activeTab === "settings" && adminSession && (
+          <SettingsTab
+            session={adminSession}
+            onLogout={handleLogout}
+            onNotification={(msg) => {
+              setNotification(msg);
+              setTimeout(() => setNotification(null), 3000);
+            }}
+          />
         )}
 
         {/* ORDERS TAB */}
@@ -1954,183 +3401,196 @@ create policy "Enable all access for all users" on public.posts for all using (t
             {blogView === "form" && (
               <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-8">
                 <form onSubmit={handleSavePost} className="space-y-6">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <div className="space-y-6">
+                  {/* Post Essentials — required fields, always open */}
+                  <div className="relative border border-spirit-100 rounded-md">
+                    <div className="w-full flex items-center justify-between pl-5 pr-5 py-6 bg-spirit-900 rounded-t-md">
+                      <span className="text-sm font-bold text-spirit-200 uppercase tracking-wide flex items-center gap-2">
+                        <PenTool className="w-4 h-4 shrink-0" />
+                        Post Essentials
+                      </span>
+                    </div>
+                    <div className="bg-gradient-to-br from-spirit-50 to-white p-6 border-t border-spirit-100 rounded-b-md">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div className="md:col-span-2">
                       <label className="block text-sm font-bold text-gray-700 mb-2">
-                        Title
+                        Title <span className="text-red-500">*</span>
                       </label>
                       <input
-                        required
                         type="text"
                         value={blogForm.title}
-                        onChange={(e) =>
-                          setBlogForm({ ...blogForm, title: e.target.value })
-                        }
-                        className="w-full px-4 py-2 rounded-lg border border-gray-300 focus:ring-2 focus:ring-spirit-500 outline-none"
+                        onChange={(e) => {
+                          const title = e.target.value;
+                          setBlogForm((prev) => ({
+                            ...prev,
+                            title,
+                            slug: prev.slug ? prev.slug : slugify(title),
+                          }));
+                        }}
+                        className="w-full px-4 py-2 rounded-lg border border-gray-300 focus:ring-2 focus:ring-spirit-500 outline-none bg-white"
                       />
                     </div>
 
                     <div className="md:col-span-2">
                       <label className="block text-sm font-bold text-gray-700 mb-2">
-                        Excerpt (Short Summary)
+                        Excerpt (Short Summary) <span className="text-red-500">*</span>
                       </label>
                       <textarea
-                        required
                         rows={2}
                         value={blogForm.excerpt}
                         onChange={(e) =>
                           setBlogForm({ ...blogForm, excerpt: e.target.value })
                         }
-                        className="w-full px-4 py-2 rounded-lg border border-gray-300 focus:ring-2 focus:ring-spirit-500 outline-none resize-none"
+                        className="w-full px-4 py-2 rounded-lg border border-gray-300 focus:ring-2 focus:ring-spirit-500 outline-none resize-none bg-white"
                       />
-                    </div>
-
-                    <div className="md:col-span-2">
-                      <label className="block text-sm font-bold text-gray-700 mb-2">
-                        Full Content
-                      </label>
-                      <div className="border border-gray-300 rounded-lg overflow-hidden min-h-[300px]">
-                        <RichTextEditor
-                          key={editPostId || 'new'}
-                          initialValue={blogForm.content}
-                          onChange={(content) =>
-                            setBlogForm({ ...blogForm, content })
-                          }
-                        />
-                      </div>
                     </div>
 
                     <div>
                       <label className="block text-sm font-bold text-gray-700 mb-2">
-                        Author
+                        Author <span className="text-red-500">*</span>
                       </label>
                       <input
-                        required
                         type="text"
                         value={blogForm.author}
                         onChange={(e) =>
                           setBlogForm({ ...blogForm, author: e.target.value })
                         }
-                        className="w-full px-4 py-2 rounded-lg border border-gray-300 focus:ring-2 focus:ring-spirit-500 outline-none"
+                        className="w-full px-4 py-2 rounded-lg border border-gray-300 focus:ring-2 focus:ring-spirit-500 outline-none bg-white"
                         placeholder="e.g. Master Spirit"
                       />
                     </div>
 
                     <div>
                       <label className="block text-sm font-bold text-gray-700 mb-2">
-                        Schedule Date & Time
+                        Schedule Date & Time <span className="text-red-500">*</span>
                       </label>
                       <input
-                        required
                         type="datetime-local"
                         value={blogForm.date}
                         onChange={(e) =>
                           setBlogForm({ ...blogForm, date: e.target.value })
                         }
-                        className="w-full px-4 py-2 rounded-lg border border-gray-300 focus:ring-2 focus:ring-spirit-500 outline-none"
+                        className="w-full px-4 py-2 rounded-lg border border-gray-300 focus:ring-2 focus:ring-spirit-500 outline-none bg-white"
                       />
                     </div>
 
                     <div>
                       <label className="block text-sm font-bold text-gray-700 mb-2">
-                        Category
+                        Category <span className="text-red-500">*</span>
                       </label>
-                      <input
-                        required
-                        type="text"
-                        list="blog-categories"
-                        value={blogForm.category}
-                        onChange={(e) =>
-                          setBlogForm({ ...blogForm, category: e.target.value })
-                        }
-                        className="w-full px-4 py-2 rounded-lg border border-gray-300 focus:ring-2 focus:ring-spirit-500 outline-none"
-                        placeholder="e.g. Guidance"
-                      />
-                      <datalist id="blog-categories">
-                        {posts.filter(p => p.category === '_blog_category_').map(cat => (
-                            <option key={cat.id} value={cat.title} />
-                        ))}
-                      </datalist>
-                    </div>
-                    
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        <div>
-                          <label className="block text-sm font-bold text-gray-700 mb-2">
-                            Display On Page
-                          </label>
-                          <select
-                            value={blogForm.displayPage}
-                            onChange={(e) =>
-                              setBlogForm({ ...blogForm, displayPage: e.target.value })
+                      {!isAddingBlogCategory ? (
+                        <select
+                          value={blogForm.category}
+                          onChange={(e) => {
+                            if (e.target.value === "__add_new__") {
+                              setIsAddingBlogCategory(true);
+                              setBlogForm({ ...blogForm, category: "" });
+                            } else {
+                              setBlogForm({ ...blogForm, category: e.target.value });
                             }
-                            className="w-full px-4 py-2 rounded-lg border border-gray-300 focus:ring-2 focus:ring-spirit-500 outline-none bg-white"
-                          >
-                            <option value="all">Everywhere / Default</option>
-                            <option value="home">Home Page</option>
-                            <option value="blog">Main Blog Page</option>
-                            <optgroup label="Services Pages">
-                              {serviceCategories.map(cat => (
-                                  <option key={cat.id} value={`service_${cat.id}`}>{cat.name}</option>
-                              ))}
-                            </optgroup>
-                          </select>
-                          <p className="text-xs text-slate-500 mt-1">Which page should this appear on?</p>
-                        </div>
-
+                          }}
+                          className="w-full px-4 py-2 rounded-lg border border-gray-300 focus:ring-2 focus:ring-spirit-500 outline-none bg-white"
+                        >
+                          <option value="" disabled>
+                            Select a category...
+                          </option>
+                          {posts
+                            .filter((p) => p.category === "_blog_category_")
+                            .map((cat) => (
+                              <option key={cat.id} value={cat.title}>
+                                {cat.title}
+                              </option>
+                            ))}
+                          <option value="__add_new__">+ Add New Category</option>
+                        </select>
+                      ) : (
                         <div>
-                          <label className="block text-sm font-bold text-gray-700 mb-2">
-                            Display Section
-                          </label>
-                          <select
-                            value={blogForm.displaySection}
-                            onChange={(e) =>
-                              setBlogForm({ ...blogForm, displaySection: e.target.value })
-                            }
-                            className="w-full px-4 py-2 rounded-lg border border-gray-300 focus:ring-2 focus:ring-spirit-500 outline-none bg-white"
-                          >
-                            <option value="all">Any / Default</option>
-                            <optgroup label="Layout Sections">
-                                {posts.filter(p => p.category === '_blog_section_').map(sec => (
-                                    <option key={sec.id} value={sec.id}>{sec.title || "Unnamed Section"}</option>
-                                ))}
-                            </optgroup>
-                          </select>
-                          <p className="text-xs text-slate-500 mt-1">Bind to a specific Layout Section?</p>
+                          <div className="flex gap-2">
+                            <input
+                              autoFocus
+                              type="text"
+                              value={blogForm.category}
+                              onChange={(e) =>
+                                setBlogForm({ ...blogForm, category: e.target.value })
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  handleAddBlogCategory();
+                                }
+                              }}
+                              className="w-full px-4 py-2 rounded-lg border border-gray-300 focus:ring-2 focus:ring-spirit-500 outline-none"
+                              placeholder="e.g. Guidance"
+                            />
+                            <button
+                              type="button"
+                              onClick={handleAddBlogCategory}
+                              disabled={isSavingBlogCategory || !blogForm.category.trim()}
+                              className="px-4 py-2 rounded-lg bg-spirit-800 text-white text-sm font-bold hover:bg-spirit-700 transition disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5 shrink-0"
+                            >
+                              {isSavingBlogCategory ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : (
+                                <Check className="w-4 h-4" />
+                              )}
+                              Save
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsAddingBlogCategory(false);
+                                setBlogForm({ ...blogForm, category: "" });
+                              }}
+                              className="px-4 py-2 rounded-lg border border-gray-300 text-sm font-bold text-gray-500 hover:bg-gray-50 transition shrink-0"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                          <p className="text-xs text-slate-500 mt-1">
+                            Click Save to add this category to the list.
+                          </p>
                         </div>
+                      )}
                     </div>
 
                     <div>
                       <label className="block text-sm font-bold text-gray-700 mb-2">
                         Cover Image URL
                       </label>
-                      <div className="flex gap-4">
-                        <div className="flex-1">
-                          <input
-                            type="url"
-                            value={blogForm.imageUrl}
-                            onChange={(e) =>
-                              setBlogForm({
-                                ...blogForm,
-                                imageUrl: e.target.value,
-                              })
-                            }
-                            className="w-full px-4 py-2 rounded-lg border border-gray-300 focus:ring-2 focus:ring-spirit-500 outline-none"
-                            placeholder="https://example.com/image.jpg"
-                          />
-                          <p className="text-xs text-gray-500 mt-1">
-                            Leave empty for a placeholder
-                          </p>
-                        </div>
-                        {blogForm.imageUrl && (
-                          <div className="w-16 h-10 rounded bg-gray-100 border flex-shrink-0 overflow-hidden">
-                            <img
-                              src={blogForm.imageUrl}
-                              className="w-full h-full object-cover"
-                              alt="Preview"
-                            />
-                          </div>
-                        )}
-                      </div>
+                      <CoverImageField
+                        value={blogForm.imageUrl}
+                        onChange={(url) =>
+                          setBlogForm({ ...blogForm, imageUrl: url })
+                        }
+                        coverWidth={blogForm.coverWidth}
+                        coverHeight={blogForm.coverHeight}
+                        onSizeChange={(size) =>
+                          setBlogForm({
+                            ...blogForm,
+                            coverWidth: size?.width,
+                            coverHeight: size?.height,
+                          })
+                        }
+                        crop={
+                          blogForm.coverCropWidth
+                            ? {
+                                x: blogForm.coverCropX || 0,
+                                y: blogForm.coverCropY || 0,
+                                width: blogForm.coverCropWidth,
+                                height: blogForm.coverCropHeight || blogForm.coverCropWidth,
+                              }
+                            : null
+                        }
+                        onCropChange={(c) =>
+                          setBlogForm({
+                            ...blogForm,
+                            coverCropX: c?.x,
+                            coverCropY: c?.y,
+                            coverCropWidth: c?.width,
+                            coverCropHeight: c?.height,
+                          })
+                        }
+                      />
                     </div>
 
                     <div>
@@ -2151,9 +3611,366 @@ create policy "Enable all access for all users" on public.posts for all using (t
                         <option value="published">Published</option>
                       </select>
                     </div>
+                    </div>
+                    </div>
                   </div>
 
-                  <div className="flex justify-end pt-6 border-t border-gray-100">
+                  {/* SEO & URL — collapsible, optional */}
+                  <div className="relative border border-gray-200 rounded-md">
+                    <button
+                      type="button"
+                      onClick={() => setShowBlogSeoSection((v) => !v)}
+                      className={`group relative w-full flex items-center justify-between pl-5 pr-9 py-6 bg-spirit-900 hover:bg-spirit-800 transition-colors text-left ${showBlogSeoSection ? "rounded-t-md" : "rounded-md"}`}
+                    >
+                      <span className="text-sm font-bold text-spirit-200 group-hover:text-white uppercase tracking-wide flex items-center gap-2 transition-colors">
+                        <Search className="w-4 h-4 shrink-0 transition-transform duration-300 group-hover:scale-150" />
+                        SEO &amp; URL
+                        <span className="ml-2 text-xs text-spirit-300 group-hover:text-white/80 font-normal normal-case transition-colors">(Optional)</span>
+                      </span>
+                      <span className="absolute -right-3 top-1/2 -translate-y-1/2 z-10 flex items-center justify-center w-6 h-6 rounded-full border-2 border-white bg-spirit-700 group-hover:bg-accent-600 shadow-lg transition-all duration-300">
+                        <ChevronDown
+                          size={13}
+                          className={`text-white transition-transform duration-300 ${showBlogSeoSection ? "rotate-180" : ""}`}
+                        />
+                      </span>
+                    </button>
+                    {showBlogSeoSection && (
+                      <div className="p-5 border-t border-gray-100 animate-fade-in rounded-b-md space-y-6">
+                        <div>
+                          <label className="block text-sm font-bold text-gray-700 mb-2">
+                            Slug (URL-friendly)
+                          </label>
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              value={blogForm.slug || ""}
+                              onChange={(e) =>
+                                setBlogForm({ ...blogForm, slug: slugify(e.target.value) })
+                              }
+                              className="w-full px-4 py-2 rounded-lg border border-gray-300 focus:ring-2 focus:ring-spirit-500 outline-none font-mono text-sm"
+                              placeholder="e.g. finding-stillness-silent-heart"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setBlogForm({ ...blogForm, slug: slugify(blogForm.title) })
+                              }
+                              title="Regenerate from title"
+                              className="px-3 rounded-lg border border-gray-300 text-gray-500 hover:text-spirit-700 hover:border-spirit-400 transition shrink-0"
+                            >
+                              <RefreshCw className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-sm font-bold text-gray-700 mb-2">
+                            SEO Keywords
+                          </label>
+                          <input
+                            type="text"
+                            value={blogForm.seoKeywords || ""}
+                            onChange={(e) =>
+                              setBlogForm({ ...blogForm, seoKeywords: e.target.value })
+                            }
+                            className="w-full px-4 py-2 rounded-lg border border-gray-300 focus:ring-2 focus:ring-spirit-500 outline-none"
+                            placeholder="e.g. islamic jewelry, dua for protection, spiritual healing"
+                          />
+                          <p className="text-xs text-gray-500 mt-1">
+                            Comma-separated focus keywords this post should rank for. The first one is treated as the primary focus keyword below.
+                          </p>
+                        </div>
+
+                        <div>
+                          <label className="block text-sm font-bold text-gray-700 mb-2">
+                            Tags
+                          </label>
+                          <TagsInput
+                            value={blogForm.tags || []}
+                            onChange={(tags) => setBlogForm({ ...blogForm, tags })}
+                            placeholder="e.g. istikhara, dua, protection — press Enter to add"
+                          />
+                          <p className="text-xs text-gray-500 mt-1">
+                            Shown on the article and used to power "related topics" and search engine rich results.
+                          </p>
+                        </div>
+
+                        <div>
+                          <div className="flex items-center justify-between mb-2">
+                            <label className="block text-sm font-bold text-gray-700">
+                              Meta Title (SEO Title)
+                            </label>
+                            <span className={`text-xs font-semibold ${(blogForm.metaTitle || "").length > 60 ? "text-red-500" : "text-gray-400"}`}>
+                              {(blogForm.metaTitle || "").length}/60
+                            </span>
+                          </div>
+                          <input
+                            type="text"
+                            value={blogForm.metaTitle || ""}
+                            onChange={(e) =>
+                              setBlogForm({ ...blogForm, metaTitle: e.target.value })
+                            }
+                            className="w-full px-4 py-2 rounded-lg border border-gray-300 focus:ring-2 focus:ring-spirit-500 outline-none"
+                            placeholder={blogForm.title || "Falls back to the post title"}
+                            maxLength={70}
+                          />
+                          <p className="text-xs text-gray-500 mt-1">
+                            Overrides the browser tab / Google search result title. Keep it 50–60 characters.
+                          </p>
+                        </div>
+
+                        <div>
+                          <div className="flex items-center justify-between mb-2">
+                            <label className="block text-sm font-bold text-gray-700">
+                              Meta Description
+                            </label>
+                            <span className={`text-xs font-semibold ${(blogForm.metaDescription || "").length > 160 ? "text-red-500" : "text-gray-400"}`}>
+                              {(blogForm.metaDescription || "").length}/160
+                            </span>
+                          </div>
+                          <textarea
+                            value={blogForm.metaDescription || ""}
+                            onChange={(e) =>
+                              setBlogForm({ ...blogForm, metaDescription: e.target.value })
+                            }
+                            rows={3}
+                            className="w-full px-4 py-2 rounded-lg border border-gray-300 focus:ring-2 focus:ring-spirit-500 outline-none resize-none"
+                            placeholder={blogForm.excerpt || "Falls back to the post excerpt"}
+                            maxLength={200}
+                          />
+                          <p className="text-xs text-gray-500 mt-1">
+                            The snippet Google shows under the title. Keep it 120–160 characters and include your focus keyword.
+                          </p>
+                        </div>
+
+                        <SeoSnippetPreview
+                          title={blogForm.metaTitle || blogForm.title}
+                          description={blogForm.metaDescription || blogForm.excerpt}
+                          url={`${typeof window !== "undefined" ? window.location.origin : ""}/blog/${editPostId || blogForm.slug || "new-post"}`}
+                        />
+
+                        <SeoChecklist
+                          title={blogForm.title}
+                          metaTitle={blogForm.metaTitle || ""}
+                          metaDescription={blogForm.metaDescription || ""}
+                          slug={blogForm.slug || ""}
+                          focusKeyword={(blogForm.seoKeywords || "").split(",")[0] || ""}
+                          tags={blogForm.tags || []}
+                          contentText={extractPlainText(blogForm.content)}
+                        />
+
+                        <div className="relative border border-gray-200 rounded-md">
+                          <button
+                            type="button"
+                            onClick={() => setShowBlogSeoAdvanced((v) => !v)}
+                            className="w-full flex items-center justify-between px-4 py-3 text-sm font-bold text-gray-600 hover:text-spirit-700 transition-colors"
+                          >
+                            <span>Advanced (Canonical URL, Social Image, Indexing)</span>
+                            <ChevronDown
+                              size={15}
+                              className={`transition-transform duration-300 ${showBlogSeoAdvanced ? "rotate-180" : ""}`}
+                            />
+                          </button>
+                          {showBlogSeoAdvanced && (
+                            <div className="p-4 border-t border-gray-100 space-y-5">
+                              <div>
+                                <label className="block text-sm font-bold text-gray-700 mb-2">
+                                  Canonical URL
+                                </label>
+                                <input
+                                  type="text"
+                                  value={blogForm.canonicalUrl || ""}
+                                  onChange={(e) =>
+                                    setBlogForm({ ...blogForm, canonicalUrl: e.target.value })
+                                  }
+                                  className="w-full px-4 py-2 rounded-lg border border-gray-300 focus:ring-2 focus:ring-spirit-500 outline-none font-mono text-sm"
+                                  placeholder="Leave blank to use this post's own URL"
+                                />
+                                <p className="text-xs text-gray-500 mt-1">
+                                  Only set this if this article is republished from (or duplicated on) another URL, to tell Google which version to rank.
+                                </p>
+                              </div>
+
+                              <div>
+                                <label className="block text-sm font-bold text-gray-700 mb-2">
+                                  Social Share Image (Open Graph)
+                                </label>
+                                <input
+                                  type="text"
+                                  value={blogForm.ogImage || ""}
+                                  onChange={(e) =>
+                                    setBlogForm({ ...blogForm, ogImage: e.target.value })
+                                  }
+                                  className="w-full px-4 py-2 rounded-lg border border-gray-300 focus:ring-2 focus:ring-spirit-500 outline-none"
+                                  placeholder="Leave blank to use the cover image"
+                                />
+                                <p className="text-xs text-gray-500 mt-1">
+                                  Shown when this post is shared on WhatsApp, Facebook, X, etc.
+                                </p>
+                              </div>
+
+                              <label className="flex items-center gap-2 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={!!blogForm.noindex}
+                                  onChange={(e) =>
+                                    setBlogForm({ ...blogForm, noindex: e.target.checked })
+                                  }
+                                  className="rounded border-gray-300 text-spirit-600 focus:ring-spirit-500"
+                                />
+                                <span className="text-sm font-bold text-gray-700">
+                                  Hide this post from search engines (noindex)
+                                </span>
+                              </label>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Placement & Featuring — collapsible, optional */}
+                  <div className="relative border border-gray-200 rounded-md">
+                    <button
+                      type="button"
+                      onClick={() => setShowBlogPlacementSection((v) => !v)}
+                      className={`group relative w-full flex items-center justify-between pl-5 pr-9 py-6 bg-spirit-900 hover:bg-spirit-800 transition-colors text-left ${showBlogPlacementSection ? "rounded-t-md" : "rounded-md"}`}
+                    >
+                      <span className="text-sm font-bold text-spirit-200 group-hover:text-white uppercase tracking-wide flex items-center gap-2 transition-colors">
+                        <LayoutGrid className="w-4 h-4 shrink-0 transition-transform duration-300 group-hover:scale-150" />
+                        Placement &amp; Featuring
+                        <span className="ml-2 text-xs text-spirit-300 group-hover:text-white/80 font-normal normal-case transition-colors">(Optional)</span>
+                      </span>
+                      <span className="absolute -right-3 top-1/2 -translate-y-1/2 z-10 flex items-center justify-center w-6 h-6 rounded-full border-2 border-white bg-spirit-700 group-hover:bg-accent-600 shadow-lg transition-all duration-300">
+                        <ChevronDown
+                          size={13}
+                          className={`text-white transition-transform duration-300 ${showBlogPlacementSection ? "rotate-180" : ""}`}
+                        />
+                      </span>
+                    </button>
+                    {showBlogPlacementSection && (
+                      <div className="p-5 border-t border-gray-100 animate-fade-in rounded-b-md space-y-6">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                          <div>
+                            <label className="block text-sm font-bold text-gray-700 mb-2">
+                              Display On Page
+                            </label>
+                            <select
+                              value={blogForm.displayPage}
+                              onChange={(e) =>
+                                setBlogForm({ ...blogForm, displayPage: e.target.value })
+                              }
+                              className="w-full px-4 py-2 rounded-lg border border-gray-300 focus:ring-2 focus:ring-spirit-500 outline-none bg-white"
+                            >
+                              <option value="all">Everywhere / Default</option>
+                              <option value="home">Home Page</option>
+                              <option value="blog">Main Blog Page</option>
+                              <optgroup label="Services Pages">
+                                {serviceCategories.map(cat => (
+                                    <option key={cat.id} value={`service_${cat.id}`}>{cat.name}</option>
+                                ))}
+                              </optgroup>
+                            </select>
+                            <p className="text-xs text-slate-500 mt-1">Which page should this appear on?</p>
+                          </div>
+
+                          <div>
+                            <label className="block text-sm font-bold text-gray-700 mb-2">
+                              Display Section
+                            </label>
+                            <select
+                              value={blogForm.displaySection}
+                              onChange={(e) =>
+                                setBlogForm({ ...blogForm, displaySection: e.target.value })
+                              }
+                              className="w-full px-4 py-2 rounded-lg border border-gray-300 focus:ring-2 focus:ring-spirit-500 outline-none bg-white"
+                            >
+                              <option value="all">Any / Default</option>
+                              <optgroup label="Layout Sections">
+                                  {posts.filter(p => p.category === '_blog_section_').map(sec => (
+                                      <option key={sec.id} value={sec.id}>{sec.title || "Unnamed Section"}</option>
+                                  ))}
+                              </optgroup>
+                            </select>
+                            <p className="text-xs text-slate-500 mt-1">Bind to a specific Layout Section?</p>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-sm font-bold text-gray-700 mb-2">
+                            Feature On These Pages
+                          </label>
+                          <p className="text-xs text-slate-500 mb-2">
+                            Show this article in the "More From Our Blog" section on any Aura Healing or Spiritual Services page. Pick as many as you like.
+                          </p>
+                          {featurablePageGroups.length === 0 ? (
+                            <p className="text-xs text-slate-400 italic">No Aura Healing / Spiritual Services pages found yet.</p>
+                          ) : (
+                            <div className="border border-gray-300 rounded-lg max-h-72 overflow-y-auto p-3 space-y-4 bg-white">
+                              {featurablePageGroups.map((group) => (
+                                <div key={group.label}>
+                                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                                    {group.label}
+                                  </p>
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                    {group.options.map((opt) => {
+                                      const checked = (blogForm.featuredPages || []).includes(opt.pageTarget);
+                                      return (
+                                        <label
+                                          key={opt.id}
+                                          className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer hover:text-spirit-700"
+                                        >
+                                          <input
+                                            type="checkbox"
+                                            checked={checked}
+                                            onChange={() => toggleFeaturedPage(opt.pageTarget)}
+                                            className="rounded border-gray-300 text-spirit-600 focus:ring-spirit-500"
+                                          />
+                                          {opt.title}
+                                        </label>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Write Your Post — always open, required */}
+                  <div className="relative border border-gray-200 rounded-md">
+                    <div className="w-full flex items-center justify-between pl-5 pr-5 py-6 bg-spirit-900 rounded-t-md">
+                      <span className="text-sm font-bold text-spirit-200 uppercase tracking-wide flex items-center gap-2">
+                        <ScrollText className="w-4 h-4 shrink-0" />
+                        Write Your Post <span className="text-red-400">*</span>
+                      </span>
+                    </div>
+                    <div className="p-5 border-t border-gray-100 rounded-b-md">
+                      <div className="border border-gray-300 rounded-lg overflow-hidden min-h-[300px]">
+                        <RichTextEditor
+                          key={editPostId || 'new'}
+                          initialValue={blogForm.content}
+                          onChange={(content) =>
+                            setBlogForm({ ...blogForm, content })
+                          }
+                          startEmpty
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  </div>
+
+                  <div className="flex justify-end items-center pt-6 border-t border-gray-100">
+                    <button
+                      type="button"
+                      onClick={() => setShowArticlePreview(true)}
+                      className="flex items-center text-spirit-700 font-bold py-3 px-6 hover:text-spirit-900 transition mr-auto"
+                    >
+                      <Eye className="w-5 h-5 mr-2" /> Preview Article
+                    </button>
                     <button
                       type="button"
                       onClick={handleSwitchToBlogList}
@@ -2163,10 +3980,10 @@ create policy "Enable all access for all users" on public.posts for all using (t
                     </button>
                     <button
                       type="submit"
-                      disabled={isLoading}
+                      disabled={isSavingPost}
                       className="bg-spirit-900 text-white font-bold py-3 px-8 rounded-full hover:bg-spirit-800 transition shadow-md flex items-center disabled:opacity-50"
                     >
-                      {isLoading ? (
+                      {isSavingPost ? (
                         <>
                           <Loader2 className="w-5 h-5 mr-2 animate-spin" />{" "}
                           Saving...
@@ -2180,6 +3997,24 @@ create policy "Enable all access for all users" on public.posts for all using (t
                     </button>
                   </div>
                 </form>
+
+                {showArticlePreview && (
+                  <ArticlePreviewModal
+                    title={blogForm.title}
+                    author={blogForm.author}
+                    date={blogForm.date}
+                    category={blogForm.category}
+                    imageUrl={blogForm.imageUrl}
+                    coverWidth={blogForm.coverWidth}
+                    coverHeight={blogForm.coverHeight}
+                    coverCropX={blogForm.coverCropX}
+                    coverCropY={blogForm.coverCropY}
+                    coverCropWidth={blogForm.coverCropWidth}
+                    coverCropHeight={blogForm.coverCropHeight}
+                    content={blogForm.content}
+                    onClose={() => setShowArticlePreview(false)}
+                  />
+                )}
               </div>
             )}
           </div>
@@ -2202,7 +4037,7 @@ create policy "Enable all access for all users" on public.posts for all using (t
               <div className="p-6 border-b border-gray-100 bg-gray-50 flex justify-between items-center">
                 <h3 className="font-bold text-gray-700 flex items-center">
                   <Settings className="w-5 h-5 mr-2 text-spirit-600" />
-                  Full Schema (Products, Orders, Posts, Coupons)
+                  Full Schema (Products, Orders, Posts, Coupons, Reviews)
                 </h3>
                 <button
                   onClick={() => {
@@ -2251,7 +4086,30 @@ create policy "Enable all access for all users" on public.posts for all using (t
           </div>
         )}
 
+        {/* FAQS TAB */}
+        {activeTab === "faqs" && (
+          <div className="max-w-6xl mx-auto animate-fade-in">
+            <FaqsManager
+              onNotification={(msg) => {
+                setNotification(msg);
+                setTimeout(() => setNotification(null), 3500);
+              }}
+            />
+          </div>
+        )}
 
+        {/* PRODUCT REVIEWS TAB */}
+        {activeTab === "reviews" && (
+          <div className="max-w-6xl mx-auto animate-fade-in">
+            <ReviewsManager
+              products={products}
+              onNotification={(msg) => {
+                setNotification(msg);
+                setTimeout(() => setNotification(null), 3500);
+              }}
+            />
+          </div>
+        )}
 
         {/* DUAA TAB */}
         {activeTab === "duaa" && (
@@ -2291,6 +4149,29 @@ create policy "Enable all access for all users" on public.posts for all using (t
             </div>
           </div>
         )}
+
+        {activeTab === "pray_community" && (
+          <div className="p-6">
+            <PrayCommunityManager />
+          </div>
+        )}
+
+        {activeTab === "donations" && (
+          <div className="p-6">
+            <DonationManager />
+          </div>
+        )}
+
+        {activeTab === "spiritual_requests" && (
+          <div className="p-6">
+            {spiritualSubCategory ? (
+              <SpiritualRequestCategoryDetail category={spiritualSubCategory} />
+            ) : (
+              <SpiritualRequestManager />
+            )}
+          </div>
+        )}
+
 
         {/* PRODUCTS TAB */}
         {activeTab === "products" && (
@@ -2882,17 +4763,24 @@ create policy "Enable all access for all users" on public.posts for all using (t
                                   >
                                     {product.category}
                                   </button>
+                                  {product.productType && (
+                                    <div className="mt-1">
+                                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-spirit-50 text-spirit-800 border border-spirit-100">
+                                        {product.productType}
+                                      </span>
+                                    </div>
+                                  )}
                                 </td>
                                 <td className="px-6 py-3.5 text-sm font-bold text-spirit-900">
                                   {product.salePrice ? (
                                     <div>
-                                      <span className="text-red-600 font-bold">{product.salePrice}</span>
+                                      <span className="text-red-600 font-bold">{formatPrice(product.salePrice, product.currency)}</span>
                                       <span className="text-gray-400 text-xs line-through block font-normal">
-                                        {product.price}
+                                        {formatPrice(product.price, product.currency)}
                                       </span>
                                     </div>
                                   ) : (
-                                    product.price
+                                    formatPrice(product.price, product.currency)
                                   )}
                                 </td>
                                 <td className="px-6 py-3.5 text-xs">
@@ -3629,7 +5517,7 @@ create policy "Enable all access for all users" on public.posts for all using (t
                                           <div className="text-[11px] text-gray-400 flex items-center gap-2">
                                             <span>{product.category}</span>
                                             <span>•</span>
-                                            <span className="font-semibold text-spirit-800">{product.price}</span>
+                                            <span className="font-semibold text-spirit-800">{formatPrice(product.price, product.currency)}</span>
                                           </div>
                                         </div>
                                       </label>
@@ -4293,207 +6181,1018 @@ create policy "Enable all access for all users" on public.posts for all using (t
             {productView === "form" && (
               <form
                 onSubmit={handleSaveProduct}
-                className="bg-white p-8 rounded-xl shadow-sm border border-gray-200 space-y-8 animate-fade-in"
+                className="bg-white p-8 rounded-xl shadow-sm border border-gray-200 space-y-3 animate-fade-in"
               >
-                {/* Main Info */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div>
-                    <label className="block text-sm font-bold text-gray-700 mb-2">
-                      Product Name
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={productForm.name}
-                      onChange={(e) =>
-                        setProductForm({ ...productForm, name: e.target.value })
-                      }
-                      className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none"
-                      placeholder="e.g. Yemeni Aqeeq Ring"
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-sm font-bold text-gray-700 mb-2">
-                        Price ($)
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={productForm.price}
-                        onChange={(e) =>
-                          setProductForm({
-                            ...productForm,
-                            price: e.target.value,
-                          })
-                        }
-                        className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none"
-                        placeholder="$85.00"
+                {/* Product Name & Description — open by default (holds the required Name field) */}
+                <div className="relative border border-gray-200 rounded-md">
+                  <button
+                    type="button"
+                    onClick={() => setShowNameSection((v) => !v)}
+                    className={`group relative w-full flex items-center justify-between pl-5 pr-9 py-6 bg-spirit-900 hover:bg-spirit-800 transition-colors text-left ${showNameSection ? "rounded-t-md" : "rounded-md"}`}
+                  >
+                    <span className="text-sm font-bold text-spirit-200 group-hover:text-white uppercase tracking-wide transition-colors">
+                      Product Name &amp; Description
+                    </span>
+                    <span className="absolute -right-3 top-1/2 -translate-y-1/2 z-10 flex items-center justify-center w-6 h-6 rounded-full border-2 border-white bg-spirit-700 group-hover:bg-accent-600 shadow-lg transition-all duration-300">
+                      <ChevronDown
+                        size={13}
+                        className={`text-white transition-transform duration-300 ${showNameSection ? "rotate-180" : ""}`}
                       />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-bold text-gray-700 mb-2 flex items-center">
-                        SKU{" "}
-                        <span className="text-gray-400 text-xs ml-2 font-normal">
-                          (Optional)
-                        </span>
-                      </label>
-                      <div className="relative">
-                        <Tag className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
+                    </span>
+                  </button>
+                  {showNameSection && (
+                    <div className="p-5 border-t border-gray-100 space-y-5 animate-fade-in rounded-b-md">
+                      <div>
+                        <label className="block text-sm font-bold text-gray-700 mb-2">
+                          Product Name
+                        </label>
                         <input
                           type="text"
-                          value={productForm.sku}
+                          required
+                          value={productForm.name}
+                          onChange={(e) => {
+                            const name = e.target.value;
+                            setProductForm((prev) => ({
+                              ...prev,
+                              name,
+                              slug: prev.slug ? prev.slug : slugify(name),
+                            }));
+                          }}
+                          className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none"
+                          placeholder="e.g. Yemeni Aqeeq Ring"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-sm font-bold text-gray-700 mb-2">
+                          Short Description
+                          <span className="text-gray-400 text-xs ml-2 font-normal">
+                            (Shown in listings &amp; used for on-site search)
+                          </span>
+                        </label>
+                        <SimpleRichTextEditor
+                          key={`desc-${editProductId || "new"}`}
+                          value={productForm.description || ""}
+                          onChange={(description) =>
+                            setProductForm((prev) => ({ ...prev, description }))
+                          }
+                          placeholder="Short summary shown on product cards and search results..."
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-sm font-bold text-gray-700 mb-2">
+                          Slug (URL-friendly)
+                        </label>
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            value={productForm.slug || ""}
+                            onChange={(e) =>
+                              setProductForm({ ...productForm, slug: slugify(e.target.value) })
+                            }
+                            className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none font-mono text-sm"
+                            placeholder="e.g. natural-yemeni-aqeeq-ring"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setProductForm({ ...productForm, slug: slugify(productForm.name) })
+                            }
+                            title="Regenerate from product name"
+                            className="px-3 rounded-lg border border-gray-200 text-gray-500 hover:text-spirit-700 hover:border-spirit-400 transition shrink-0"
+                          >
+                            <RefreshCw className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* SEO & Search — collapsed by default, expanded via the arrow button */}
+                <div className="relative border border-gray-200 rounded-md">
+                  <button
+                    type="button"
+                    onClick={() => setShowSeoSection((v) => !v)}
+                    className={`group relative w-full flex items-center justify-between pl-5 pr-9 py-6 bg-spirit-900 hover:bg-spirit-800 transition-colors text-left ${showSeoSection ? "rounded-t-md" : "rounded-md"}`}
+                  >
+                    <span className="text-sm font-bold text-spirit-200 group-hover:text-white uppercase tracking-wide transition-colors">
+                      SEO &amp; Search
+                    </span>
+                    <span className="absolute -right-3 top-1/2 -translate-y-1/2 z-10 flex items-center justify-center w-6 h-6 rounded-full border-2 border-white bg-spirit-700 group-hover:bg-accent-600 shadow-lg transition-all duration-300">
+                      <ChevronDown
+                        size={13}
+                        className={`text-white transition-transform duration-300 ${showSeoSection ? "rotate-180" : ""}`}
+                      />
+                    </span>
+                  </button>
+                  {showSeoSection && (
+                    <div className="p-5 border-t border-gray-100 animate-fade-in rounded-b-md">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div className="md:col-span-2">
+                          <label className="block text-sm font-bold text-gray-700 mb-2">
+                            Meta Title
+                          </label>
+                          <input
+                            type="text"
+                            value={productForm.metaTitle || ""}
+                            onChange={(e) =>
+                              setProductForm({ ...productForm, metaTitle: e.target.value })
+                            }
+                            className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none"
+                            placeholder="e.g. Natural Yemeni Aqeeq Ring | Improveaura"
+                          />
+                          <p className="text-xs text-gray-500 mt-1">
+                            Overrides the browser tab title &amp; search engine result title. Falls back to the product name.
+                          </p>
+                        </div>
+
+                        <div className="md:col-span-2">
+                          <label className="block text-sm font-bold text-gray-700 mb-2">
+                            Meta Description
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={productForm.metaDescription || ""}
+                            onChange={(e) =>
+                              setProductForm({ ...productForm, metaDescription: e.target.value })
+                            }
+                            className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none resize-none"
+                            placeholder="A short, compelling summary shown under the title in search engine results..."
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-sm font-bold text-gray-700 mb-2">
+                            SEO Keywords
+                          </label>
+                          <input
+                            type="text"
+                            value={productForm.seoKeywords || ""}
+                            onChange={(e) =>
+                              setProductForm({ ...productForm, seoKeywords: e.target.value })
+                            }
+                            className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none"
+                            placeholder="e.g. yemeni aqeeq ring, islamic jewelry, aqeeq stone"
+                          />
+                          <p className="text-xs text-gray-500 mt-1">
+                            Comma-separated keywords for search engines.
+                          </p>
+                        </div>
+
+                        <div>
+                          <label className="block text-sm font-bold text-gray-700 mb-2">
+                            Search Tags
+                          </label>
+                          <input
+                            type="text"
+                            value={productForm.searchTags || ""}
+                            onChange={(e) =>
+                              setProductForm({ ...productForm, searchTags: e.target.value })
+                            }
+                            className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none"
+                            placeholder="e.g. ring, aqeeq, silver, protection"
+                          />
+                          <p className="text-xs text-gray-500 mt-1">
+                            Comma-separated tags to help customers find this product in the on-site search bar.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Badges (Choice, Sale, Sold, Stock, Discount) — collapsed by default */}
+                <div className="relative border border-gray-200 rounded-md">
+                  <button
+                    type="button"
+                    onClick={() => setShowBadgesSection((v) => !v)}
+                    className={`group relative w-full flex items-center justify-between pl-5 pr-9 py-6 bg-spirit-900 hover:bg-spirit-800 transition-colors text-left ${showBadgesSection ? "rounded-t-md" : "rounded-md"}`}
+                  >
+                    <span className="text-sm font-bold text-spirit-200 group-hover:text-white uppercase tracking-wide transition-colors">
+                      Badges <span className="ml-2 text-xs text-spirit-300 group-hover:text-white/80 font-normal normal-case transition-colors">(Optional)</span>
+                    </span>
+                    <span className="absolute -right-3 top-1/2 -translate-y-1/2 z-10 flex items-center justify-center w-6 h-6 rounded-full border-2 border-white bg-spirit-700 group-hover:bg-accent-600 shadow-lg transition-all duration-300">
+                      <ChevronDown
+                        size={13}
+                        className={`text-white transition-transform duration-300 ${showBadgesSection ? "rotate-180" : ""}`}
+                      />
+                    </span>
+                  </button>
+                  {showBadgesSection && (
+                    <div className="p-5 border-t border-gray-100 animate-fade-in rounded-b-md">
+                      <p className="text-xs text-gray-500 mb-4">
+                        Turn on the badges this product should show on its card and product page. The color pickers further down only restyle a badge that's already turned on here — they don't show it by themselves.
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 mb-6 pb-6 border-b border-gray-100">
+                        <div className="flex items-center">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setProductForm({ ...productForm, isChoice: !productForm.isChoice })
+                            }
+                            className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${productForm.isChoice ? "bg-spirit-600" : "bg-gray-200"}`}
+                          >
+                            <span className="sr-only">Use setting</span>
+                            <span
+                              aria-hidden="true"
+                              className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${productForm.isChoice ? "translate-x-5" : "translate-x-0"}`}
+                            />
+                          </button>
+                          <span className="ml-3 text-sm font-bold text-gray-700 flex items-center">
+                            <Star className="w-4 h-4 mr-2 text-gray-500" />
+                            Show "Choice" Badge
+                          </span>
+                        </div>
+
+                        <div className="flex items-center">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setProductForm({ ...productForm, isSuperDeal: !productForm.isSuperDeal })
+                            }
+                            className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${productForm.isSuperDeal ? "bg-[#ef1f6b]" : "bg-gray-200"}`}
+                          >
+                            <span className="sr-only">Use setting</span>
+                            <span
+                              aria-hidden="true"
+                              className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${productForm.isSuperDeal ? "translate-x-5" : "translate-x-0"}`}
+                            />
+                          </button>
+                          <span className="ml-3 text-sm font-bold text-gray-700 flex items-center">
+                            <Flame className="w-4 h-4 mr-2 text-gray-500" />
+                            Show "Welcome Deal · Free Shipping" Ribbon
+                          </span>
+                        </div>
+
+                        <div className="sm:col-span-2">
+                          <label className="block text-xs font-bold text-gray-700 uppercase tracking-wide mb-1.5 flex items-center">
+                            <TicketPercent className="w-4 h-4 mr-1.5 text-gray-500" />
+                            Coupon Text
+                          </label>
+                          <input
+                            type="text"
+                            value={productForm.couponText || ""}
+                            onChange={(e) =>
+                              setProductForm({ ...productForm, couponText: e.target.value })
+                            }
+                            placeholder="e.g. $5 OFF Coupon"
+                            className="w-full px-4 py-2.5 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none text-sm max-w-md"
+                          />
+                          <p className="text-[11px] text-gray-500 mt-1">
+                            Shown as a dashed coupon line on the product card. Leave empty to hide it.
+                          </p>
+                        </div>
+                      </div>
+
+                      <p className="text-xs text-gray-500 mb-4">
+                        Override the background &amp; text color of each badge on this product's card. Leave any one alone to keep the site default.
+                      </p>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-5">
+                        {renderTagColorField("Choice", "choiceBg", "choiceText")}
+                        {renderTagColorField("Sale", "saleBg", "saleText")}
+                        {renderTagColorField("Sold", "soldBg", "soldText")}
+                        {renderTagColorField("Stock", "stockBg", "stockText")}
+                        {renderTagColorField("Low Stock", "stockLowBg", "stockLowText")}
+                        {renderTagColorField("Discount %", "discountBg", "discountText")}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Noor Coins Conversion Rates — a site-wide setting (applies to every
+                    product and every checkout), kept here since this is where an admin
+                    is already thinking about coins while setting a product's reward.
+                    Collapsed by default, like the other optional sections. */}
+                <div className="relative border border-amber-200 rounded-md">
+                  <button
+                    type="button"
+                    onClick={() => setShowCoinsSection((v) => !v)}
+                    className={`group relative w-full flex items-center justify-between pl-5 pr-9 py-6 bg-spirit-900 hover:bg-spirit-800 transition-colors text-left ${showCoinsSection ? "rounded-t-md" : "rounded-md"}`}
+                  >
+                    <span className="text-sm font-bold text-spirit-200 group-hover:text-white uppercase tracking-wide flex items-center transition-colors">
+                      <Coins className="w-4 h-4 mr-1.5 shrink-0 transition-transform duration-300 group-hover:scale-150" />
+                      {COIN_NAME} — Conversion Rates
+                      <span className="ml-2 text-xs text-spirit-300 group-hover:text-white/80 font-normal normal-case transition-colors">(Site-wide — applies to every product)</span>
+                    </span>
+                    <span className="absolute -right-3 top-1/2 -translate-y-1/2 z-10 flex items-center justify-center w-6 h-6 rounded-full border-2 border-white bg-spirit-700 group-hover:bg-accent-600 shadow-lg transition-all duration-300">
+                      <ChevronDown
+                        size={13}
+                        className={`text-white transition-transform duration-300 ${showCoinsSection ? "rotate-180" : ""}`}
+                      />
+                    </span>
+                  </button>
+                  {showCoinsSection && (
+                  <div className="bg-amber-50 p-6 border-t border-amber-200 animate-fade-in rounded-b-md">
+                  <p className="text-xs text-amber-700/80 mb-4">
+                    How much 1 {COIN_NAME} is worth in each currency. Used to work out the discount when a customer redeems coins at checkout, and as a reference when you set "Coins Earned Per Unit" below.
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+                    {CURRENCIES.map((c) => (
+                      <div key={c.code}>
+                        <label className="block text-xs font-bold text-amber-700 uppercase mb-1">
+                          1 Coin in {c.code}
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={coinRates[c.code] ?? String(DEFAULT_COIN_VALUE)}
+                          onChange={(e) =>
+                            setCoinRates({ ...coinRates, [c.code]: e.target.value })
+                          }
+                          className="w-full px-3 py-2 rounded-lg border border-amber-200 focus:ring-2 focus:ring-spirit-500 outline-none text-sm bg-white"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-3 mt-4">
+                    <button
+                      type="button"
+                      onClick={handleSaveCoinRates}
+                      disabled={isSavingCoinRates}
+                      className="text-xs bg-spirit-900 text-white px-4 py-2.5 rounded-lg font-bold hover:bg-spirit-800 transition disabled:opacity-50"
+                    >
+                      {isSavingCoinRates ? "Saving..." : "Save Conversion Rates"}
+                    </button>
+                    {coinRatesSaved && (
+                      <span className="text-xs font-bold text-green-600">Saved!</span>
+                    )}
+                  </div>
+
+                  {/* Promotional Offer — base reward + limited-time bonus, credited to the
+                      buyer's wallet once this order is marked Paid. Each card sweeps in the
+                      same spirit-900/800 the left sidebar uses on hover, diagonally from the
+                      bottom-right corner (same technique as the dashboard's stat tiles). */}
+                  <div className="bg-white p-5 rounded-xl border border-amber-200 mt-6">
+                    <h4 className="text-sm font-bold text-gray-800 uppercase tracking-wide mb-1 flex items-center">
+                      Promotional Offer{" "}
+                      <span className="ml-2 text-xs text-gray-500 font-normal">(Optional, for this product)</span>
+                    </h4>
+                    <p className="text-xs text-gray-500 mb-4">
+                      How many Noor Coins this product earns, plus an optional limited-time bonus. While the bonus is active, this product is featured in the customer Wallet tab to encourage buyers to grab the offer.
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <div className="group relative overflow-hidden bg-white rounded-xl border border-gray-200 hover:border-spirit-900 p-4 transition-colors duration-500">
+                        <span className="absolute inset-0 bg-spirit-900 origin-bottom-right scale-0 group-hover:scale-100 transition-transform duration-500 ease-out pointer-events-none" />
+                        <div className="relative z-10">
+                          <label className="block text-xs font-bold text-gray-500 group-hover:text-white/70 uppercase mb-1 transition-colors duration-500">
+                            Coins Earned Per Unit
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={productForm.coinsReward ?? ""}
+                            onChange={(e) =>
+                              setProductForm({
+                                ...productForm,
+                                coinsReward: e.target.value === "" ? undefined : Math.max(0, parseInt(e.target.value, 10) || 0),
+                              })
+                            }
+                            className="w-full px-3 py-2 rounded-lg border border-gray-200 group-hover:border-white/30 bg-white group-hover:bg-white/10 focus:ring-2 focus:ring-spirit-500 outline-none text-sm text-gray-900 group-hover:text-white placeholder-gray-400 group-hover:placeholder-white/50 transition-colors duration-500"
+                            placeholder="e.g. 50"
+                          />
+                          <p className="text-[11px] text-gray-500 group-hover:text-white/60 mt-1 transition-colors duration-500">
+                            Leave empty for no coins on this product.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="group relative overflow-hidden bg-white rounded-xl border border-gray-200 hover:border-spirit-900 p-4 transition-colors duration-500">
+                        <span className="absolute inset-0 bg-spirit-900 origin-bottom-right scale-0 group-hover:scale-100 transition-transform duration-500 ease-out pointer-events-none" />
+                        <div className="relative z-10">
+                          <label className="block text-xs font-bold text-gray-500 group-hover:text-white/70 uppercase mb-1 transition-colors duration-500">
+                            Bonus Coins Per Unit
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={productForm.coinsPromoBonus ?? ""}
+                            onChange={(e) =>
+                              setProductForm({
+                                ...productForm,
+                                coinsPromoBonus: e.target.value === "" ? undefined : Math.max(0, parseInt(e.target.value, 10) || 0),
+                              })
+                            }
+                            className="w-full px-3 py-2 rounded-lg border border-gray-200 group-hover:border-white/30 bg-white group-hover:bg-white/10 focus:ring-2 focus:ring-spirit-500 outline-none text-sm text-gray-900 group-hover:text-white placeholder-gray-400 group-hover:placeholder-white/50 transition-colors duration-500"
+                            placeholder="e.g. 20"
+                          />
+                          <p className="text-[11px] text-gray-500 group-hover:text-white/60 mt-1 transition-colors duration-500">
+                            Extra coins on top, only while the offer is active.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="group relative overflow-hidden bg-white rounded-xl border border-gray-200 hover:border-spirit-900 p-4 transition-colors duration-500">
+                        <span className="absolute inset-0 bg-spirit-900 origin-bottom-right scale-0 group-hover:scale-100 transition-transform duration-500 ease-out pointer-events-none" />
+                        <div className="relative z-10">
+                          <label className="block text-xs font-bold text-gray-500 group-hover:text-white/70 uppercase mb-1 transition-colors duration-500">
+                            Offer Ends At
+                          </label>
+                          <input
+                            type="datetime-local"
+                            value={productForm.coinsPromoEnd || ""}
+                            onChange={(e) =>
+                              setProductForm({ ...productForm, coinsPromoEnd: e.target.value })
+                            }
+                            className="w-full px-3 py-2 rounded-lg border border-gray-200 group-hover:border-white/30 bg-white group-hover:bg-white/10 focus:ring-2 focus:ring-spirit-500 outline-none text-sm text-gray-900 group-hover:text-white transition-colors duration-500 [color-scheme:light] group-hover:[color-scheme:dark]"
+                          />
+                          <p className="text-[11px] text-gray-500 group-hover:text-white/60 mt-1 transition-colors duration-500">
+                            Bonus coins apply only until this moment.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                    {!!productForm.coinsPromoBonus && !productForm.coinsPromoEnd && (
+                      <p className="text-[11px] text-red-500 mt-3">Set an end date/time, or the bonus coins won't apply (the offer is treated as never active).</p>
+                    )}
+                  </div>
+                  </div>
+                  )}
+                </div>
+
+                {/* Product Classification: Type, Ring Size & Material — kept on a single line.
+                    Collapsible like the sections above, but open by default since it holds
+                    required fields (Product Type, Category, Price, Cover Image) plus the
+                    Storefront Display and Advanced Options groups nested inside it below. */}
+                <div className="relative border border-spirit-100 rounded-md">
+                  <button
+                    type="button"
+                    onClick={() => setShowClassificationSection((v) => !v)}
+                    className={`group relative w-full flex items-center justify-between pl-5 pr-9 py-6 bg-spirit-900 hover:bg-spirit-800 transition-colors text-left ${showClassificationSection ? "rounded-t-md" : "rounded-md"}`}
+                  >
+                    <span className="text-sm font-bold text-spirit-200 group-hover:text-white uppercase tracking-wide flex items-center gap-2 transition-colors">
+                      <Layers className="w-4 h-4 shrink-0 transition-transform duration-300 group-hover:scale-150" />
+                      Product Classification
+                    </span>
+                    <span className="absolute -right-3 top-1/2 -translate-y-1/2 z-10 flex items-center justify-center w-6 h-6 rounded-full border-2 border-white bg-spirit-700 group-hover:bg-accent-600 shadow-lg transition-all duration-300">
+                      <ChevronDown
+                        size={13}
+                        className={`text-white transition-transform duration-300 ${showClassificationSection ? "rotate-180" : ""}`}
+                      />
+                    </span>
+                  </button>
+                  {showClassificationSection && (
+                  <div className="bg-gradient-to-br from-spirit-50 to-white p-6 border-t border-spirit-100 space-y-4 animate-fade-in rounded-b-md">
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={openProductTour}
+                      className="flex items-center gap-1.5 text-xs font-bold text-spirit-700 hover:text-spirit-900 bg-white border border-spirit-200 hover:border-spirit-400 px-3 py-1.5 rounded-full transition shadow-sm cursor-pointer"
+                      title="Show me how this works"
+                    >
+                      <HelpCircle className="w-3.5 h-3.5" />
+                      How this works
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap gap-3">
+                    {/* Product Type Selector */}
+                    <div className="space-y-2 flex-1 min-w-[150px]">
+                      <label className="block text-xs font-bold text-gray-700 uppercase tracking-wide">
+                        Product Type <span className="text-red-500">*</span>
+                      </label>
+                      <div className="relative">
+                        <Layers className="w-4 h-4 text-spirit-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <select
+                          required
+                          value={productForm.productType || ""}
                           onChange={(e) =>
                             setProductForm({
                               ...productForm,
-                              sku: e.target.value,
+                              productType: (e.target.value || undefined) as Product["productType"],
                             })
                           }
-                          className="w-full pl-9 pr-4 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none"
+                          className="w-full appearance-none pl-9 pr-7 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none bg-white text-sm font-semibold text-gray-800 shadow-sm hover:border-spirit-300 transition cursor-pointer"
+                        >
+                          <option value="" disabled>
+                            Select type...
+                          </option>
+                          {PRODUCT_TYPES.map((type) => (
+                            <option key={type} value={type}>
+                              {type}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown className="w-3.5 h-3.5 text-gray-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      </div>
+                    </div>
+
+                    {/* SKU — base/parent SKU; each variant below can optionally carry its own SKU */}
+                    <div className="space-y-2 flex-1 min-w-[150px]">
+                      <label className="block text-xs font-bold text-gray-700 uppercase tracking-wide">
+                        SKU
+                        <span className="text-gray-400 text-[10px] ml-1 font-normal normal-case">(optional)</span>
+                      </label>
+                      <div className="relative">
+                        <Tag className="w-4 h-4 text-spirit-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={productForm.sku}
+                          onChange={(e) => setProductForm({ ...productForm, sku: e.target.value })}
+                          className="w-full pl-9 pr-4 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none bg-white text-sm font-semibold text-gray-800 shadow-sm hover:border-spirit-300 transition"
                           placeholder="SKU-123"
                         />
                       </div>
                     </div>
-                  </div>
-                </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  {/* Category Selector */}
-                  <div className="space-y-2">
-                    <label className="block text-sm font-bold text-gray-700">
-                      Product Category <span className="text-red-500">*</span>
-                    </label>
+                    {/* Category Selector — a single field: pick from the list or type a custom category directly inside it */}
+                    <div className="space-y-2 flex-1 min-w-[150px]" ref={categoryFieldRef}>
+                      <label className="block text-xs font-bold text-gray-700 uppercase tracking-wide">
+                        Category <span className="text-red-500">*</span>
+                      </label>
 
-                    {/* Pre-populated Category Select */}
-                    <div className="relative">
-                      <Layers className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <select
-                        value={
-                          (storeSettings.categories || defaultCategories).some(
-                            (c) => c.name.toLowerCase() === productForm.category.toLowerCase()
-                          )
-                            ? productForm.category
-                            : productForm.category
-                            ? "CUSTOM"
-                            : ""
-                        }
-                        onChange={(e) => {
-                          if (e.target.value !== "CUSTOM") {
-                            setProductForm({ ...productForm, category: e.target.value });
-                          }
-                        }}
-                        className="w-full pl-9 pr-4 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none bg-white text-sm"
-                      >
-                        <option value="" disabled>
-                          Select a Store Category...
-                        </option>
-                        {(storeSettings.categories || defaultCategories).map((cat) => (
-                          <option key={cat.id} value={cat.name}>
-                            {cat.name} {cat.isPopular ? "(⭐ Popular)" : ""}
-                          </option>
-                        ))}
-                        <option value="CUSTOM">+ Enter Custom Category</option>
-                      </select>
-                    </div>
-
-                    {/* Quick Category Chips for instant selection */}
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {(storeSettings.categories || defaultCategories).map((cat) => (
-                        <button
-                          type="button"
-                          key={cat.id}
-                          onClick={() => setProductForm({ ...productForm, category: cat.name })}
-                          className={`text-xs px-2.5 py-1 rounded-md font-semibold transition cursor-pointer ${
-                            productForm.category?.toLowerCase() === cat.name.toLowerCase()
-                              ? "bg-spirit-800 text-white shadow-xs"
-                              : "bg-gray-100 text-gray-600 hover:bg-gray-200"
-                          }`}
-                        >
-                          {cat.name}
-                        </button>
-                      ))}
-                    </div>
-
-                    {/* Manual Category Input fallback/custom */}
-                    <div className="pt-1">
-                      <input
-                        type="text"
-                        required
-                        value={productForm.category}
-                        onChange={(e) =>
-                          setProductForm({
-                            ...productForm,
-                            category: e.target.value,
-                          })
-                        }
-                        className="w-full px-3 py-2 rounded-lg border border-gray-200 text-xs focus:ring-2 focus:ring-spirit-500 outline-none"
-                        placeholder="Or type/modify custom category name..."
-                      />
-                    </div>
-                  </div>
-
-                  {/* Image Field & Spiritual Presets */}
-                  <div className="space-y-2">
-                    <label className="block text-sm font-bold text-gray-700">
-                      Product Image URL <span className="text-red-500">*</span>
-                    </label>
-                    <div className="flex gap-2">
-                      <div className="relative flex-1">
-                        <ImageIcon className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <div className="relative">
+                        <Tag className="w-4 h-4 text-spirit-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
                           type="text"
                           required
-                          value={productForm.image}
+                          value={productForm.category}
                           onChange={(e) =>
                             setProductForm({
                               ...productForm,
-                              image: e.target.value,
+                              category: e.target.value,
                             })
                           }
-                          className="w-full pl-9 pr-4 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none text-sm"
-                          placeholder="https://images.unsplash.com/..."
+                          onFocus={() => setCategoryDropdownOpen(true)}
+                          placeholder="Select or type a category..."
+                          className="w-full text-left pl-9 pr-7 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none bg-white text-sm font-semibold text-gray-800 shadow-sm hover:border-spirit-300 transition"
                         />
+                        <button
+                          type="button"
+                          onClick={() => setCategoryDropdownOpen((open) => !open)}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-spirit-700 transition cursor-pointer"
+                          title="Show category list"
+                        >
+                          <ChevronDown className={`w-3.5 h-3.5 transition-transform ${categoryDropdownOpen ? "rotate-180" : ""}`} />
+                        </button>
+
+                        {categoryDropdownOpen && (
+                          <div className="absolute z-20 mt-1.5 w-full max-h-56 overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg py-1">
+                            {(storeSettings.categories || defaultCategories).map((cat) => (
+                              <button
+                                type="button"
+                                key={cat.id}
+                                onClick={() => {
+                                  setProductForm({ ...productForm, category: cat.name });
+                                  setCategoryDropdownOpen(false);
+                                }}
+                                className="w-full text-left px-3.5 py-2 text-sm font-medium text-gray-700 hover:bg-spirit-50 hover:text-spirit-900 transition cursor-pointer"
+                              >
+                                {cat.name} {cat.isPopular ? "⭐" : ""}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                      {productForm.image && (
-                        <div className="w-12 h-12 rounded-lg overflow-hidden border border-gray-200 shrink-0 relative">
-                          <img
-                            src={productForm.image}
-                            alt="Preview"
-                            className="w-full h-full object-cover"
-                          />
+                    </div>
+
+                    {/* Price — editable for simple products; becomes a read-only "from" range once variant prices exist
+                        (e.g. once Herbs/Cosmetics weight/price combinations have been added via the Variant popup below). */}
+                    <div className="space-y-2 flex-1 min-w-[150px]">
+                      <label className="block text-xs font-bold text-gray-700 uppercase tracking-wide">
+                        Price <span className="text-red-500">*</span>
+                      </label>
+                      {hasPricedVariants ? (
+                        <div
+                          className="w-full px-4 py-3 rounded-lg border border-dashed border-spirit-300 bg-spirit-50/70 text-sm font-bold text-spirit-900"
+                          title="Auto-calculated from the variant prices added below"
+                        >
+                          {minVariantPrice === maxVariantPrice
+                            ? formatPrice(minVariantPrice ?? undefined, productForm.currency)
+                            : `${formatPrice(minVariantPrice ?? undefined, productForm.currency)} – ${formatPrice(maxVariantPrice ?? undefined, productForm.currency)}`}
                         </div>
+                      ) : (
+                        <input
+                          type="text"
+                          required
+                          value={productForm.price}
+                          onChange={(e) => setProductForm({ ...productForm, price: e.target.value })}
+                          className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none bg-white text-sm font-semibold text-gray-800 shadow-sm hover:border-spirit-300 transition"
+                          placeholder="85.00"
+                        />
+                      )}
+                      {hasPricedVariants && (
+                        <p className="text-[10px] text-spirit-700/70">From the variant prices below</p>
                       )}
                     </div>
 
-                    {/* Curated Spiritual Photo Presets */}
-                    <div className="pt-1">
-                      <span className="text-[11px] text-gray-400 block mb-1 font-medium">
-                        Curated Spiritual Presets:
-                      </span>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {[
-                          { name: "Aqeeq Ring", url: "https://images.unsplash.com/photo-1605100804763-247f67b3557e?q=80&w=600&auto=format&fit=crop" },
-                          { name: "Tasbih / Beads", url: "https://images.unsplash.com/photo-1590076215667-875d4ef2d7ee?q=80&w=600&auto=format&fit=crop" },
-                          { name: "Pure Oud / Musk", url: "https://images.unsplash.com/photo-1592945403244-b3fbafd7f539?q=80&w=600&auto=format&fit=crop" },
-                          { name: "Holy Quran / Book", url: "https://images.unsplash.com/photo-1609599006353-e629aaabfeae?q=80&w=600&auto=format&fit=crop" },
-                          { name: "Zamzam Flacon", url: "https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?q=80&w=600&auto=format&fit=crop" },
-                          { name: "Calligraphy Slate", url: "https://images.unsplash.com/photo-1579783902614-a3fb3927b675?q=80&w=600&auto=format&fit=crop" },
-                        ].map((preset) => (
-                          <button
-                            type="button"
-                            key={preset.name}
-                            onClick={() => setProductForm({ ...productForm, image: preset.url })}
-                            className="text-[11px] px-2 py-1 rounded border border-gray-200 text-gray-600 hover:border-spirit-500 hover:text-spirit-900 bg-gray-50 text-left truncate transition cursor-pointer"
+                    {/* Weight / Volume — Herbs/Cosmetics only; the product's primary weight, paired with Price above.
+                        Additional weight/price combinations are added via the Variant popup below. */}
+                    {(productForm.productType === "Herbs" || productForm.productType === "Cosmetics") && (
+                      <div className="space-y-2 flex-1 min-w-[150px]">
+                        <label className="block text-xs font-bold text-gray-700 uppercase tracking-wide">
+                          Weight <span className="text-red-500">*</span>
+                        </label>
+                        <div className="relative">
+                          <Scale className="w-4 h-4 text-spirit-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <select
+                            required
+                            value={productForm.sizes?.[0] || ""}
+                            onChange={(e) =>
+                              setProductForm((prev) => ({
+                                ...prev,
+                                sizes: e.target.value ? [e.target.value] : [],
+                              }))
+                            }
+                            className="w-full appearance-none pl-9 pr-7 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none bg-white text-sm font-semibold text-gray-800 shadow-sm hover:border-spirit-300 transition cursor-pointer"
                           >
-                            {preset.name}
-                          </button>
-                        ))}
+                            <option value="" disabled>
+                              Select...
+                            </option>
+                            {WEIGHT_VOLUME_OPTIONS.map((s) => (
+                              <option key={s} value={s}>
+                                {s}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown className="w-3.5 h-3.5 text-gray-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Symbol — the currency applied to the base price and every variant price; kept compact since it's just a glyph */}
+                    <div className="space-y-2 shrink-0 w-20">
+                      <label className="block text-xs font-bold text-gray-700 uppercase tracking-wide">Symbol</label>
+                      <div className="relative">
+                        <select
+                          value={productForm.currency || "USD"}
+                          onChange={(e) => setProductForm({ ...productForm, currency: e.target.value })}
+                          title={CURRENCIES.find((c) => c.code === (productForm.currency || "USD"))?.label}
+                          className="w-full appearance-none pl-3 pr-6 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none bg-white text-sm font-semibold text-gray-800 shadow-sm hover:border-spirit-300 transition cursor-pointer"
+                        >
+                          {CURRENCIES.map((c) => (
+                            <option key={c.code} value={c.code} title={c.label}>
+                              {c.symbol}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown className="w-3 h-3 text-gray-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
                       </div>
                     </div>
-                  </div>
-                </div>
 
-                {/* Storefront Display Area & Section Placement */}
+                    {/* Ring Size Selector — only for Rings/Stones; picked value shows directly inside the field, like Category */}
+                    {productForm.productType === "Rings/Stones" && (
+                      <div className="space-y-2 flex-1 min-w-[150px]">
+                        <label className="block text-xs font-bold text-gray-700 uppercase tracking-wide">
+                          Ring Size <span className="text-red-500">*</span>
+                        </label>
+                        <div className="relative">
+                          <Ruler className="w-4 h-4 text-spirit-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <select
+                            required
+                            value={productForm.sizes?.[0] || ""}
+                            onChange={(e) =>
+                              setProductForm((prev) => ({
+                                ...prev,
+                                sizes: e.target.value ? [e.target.value] : [],
+                              }))
+                            }
+                            className="w-full appearance-none pl-9 pr-7 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none bg-white text-sm font-semibold text-gray-800 shadow-sm hover:border-spirit-300 transition cursor-pointer"
+                          >
+                            <option value="" disabled>
+                              12 - 26...
+                            </option>
+                            {RING_SIZES.map((size) => (
+                              <option key={size} value={size}>
+                                {size}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown className="w-3.5 h-3.5 text-gray-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Material Type Selector — only once a ring size has been chosen; picked value shows directly inside the field, like Category */}
+                    {productForm.productType === "Rings/Stones" && productForm.sizes && productForm.sizes.length > 0 && (
+                      <div className="space-y-2 flex-1 min-w-[150px]">
+                        <label className="block text-xs font-bold text-gray-700 uppercase tracking-wide">
+                          Material Type <span className="text-red-500">*</span>
+                        </label>
+                        <div className="relative">
+                          <Gem className="w-4 h-4 text-spirit-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <select
+                            required
+                            value={productForm.materials?.[0] || ""}
+                            onChange={(e) =>
+                              setProductForm((prev) => ({
+                                ...prev,
+                                materials: e.target.value ? [e.target.value] : [],
+                              }))
+                            }
+                            className="w-full appearance-none pl-9 pr-7 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none bg-white text-sm font-semibold text-gray-800 shadow-sm hover:border-spirit-300 transition cursor-pointer"
+                          >
+                            <option value="" disabled>
+                              Select material...
+                            </option>
+                            {MATERIAL_TYPES.map((material) => (
+                              <option key={material} value={material}>
+                                {material}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown className="w-3.5 h-3.5 text-gray-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Clothing fields: Color, Size & Image — add one or more combinations (shares the Price/SKU above) */}
+                    {productForm.productType === "Clothing" && (
+                      <>
+                        <div className="space-y-2 flex-1 min-w-[150px]">
+                          <label className="block text-xs font-bold text-gray-700 uppercase tracking-wide">Color</label>
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="color"
+                              value={variantDraft.colorHex}
+                              onChange={(e) => setVariantDraft((prev) => ({ ...prev, colorHex: e.target.value }))}
+                              title="Click to pick a color"
+                              className="w-11 h-11 rounded-full border-2 border-gray-200 cursor-pointer shadow-sm hover:border-spirit-300 transition shrink-0 p-0 [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch-wrapper]:rounded-full [&::-webkit-color-swatch]:rounded-full [&::-webkit-color-swatch]:border-none [&::-moz-color-swatch]:rounded-full [&::-moz-color-swatch]:border-none"
+                            />
+                            <input
+                              type="text"
+                              value={variantDraft.name}
+                              onChange={(e) => setVariantDraft((prev) => ({ ...prev, name: e.target.value }))}
+                              placeholder="e.g. Midnight Black"
+                              className="w-full px-3 py-2.5 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none bg-white text-sm font-semibold text-gray-800 shadow-sm hover:border-spirit-300 transition"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="space-y-2 flex-1 min-w-[150px]">
+                          <label className="block text-xs font-bold text-gray-700 uppercase tracking-wide">Size</label>
+                          <div className="relative">
+                            <Ruler className="w-4 h-4 text-spirit-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <select
+                              value={variantDraft.size}
+                              onChange={(e) => setVariantDraft((prev) => ({ ...prev, size: e.target.value }))}
+                              className="w-full appearance-none pl-9 pr-7 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none bg-white text-sm font-semibold text-gray-800 shadow-sm hover:border-spirit-300 transition cursor-pointer"
+                            >
+                              <option value="">Select...</option>
+                              {CLOTHING_SIZES.map((s) => (
+                                <option key={s} value={s}>
+                                  {s}
+                                </option>
+                              ))}
+                            </select>
+                            <ChevronDown className="w-3.5 h-3.5 text-gray-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          </div>
+                        </div>
+
+                        <div className="space-y-2 flex-1 min-w-[150px]">
+                          <label className="block text-xs font-bold text-gray-700 uppercase tracking-wide">Image URL</label>
+                          <div className="relative">
+                            <ImageIcon className="w-4 h-4 text-spirit-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              type="text"
+                              value={variantDraft.image}
+                              onChange={(e) => setVariantDraft((prev) => ({ ...prev, image: e.target.value }))}
+                              placeholder="Photo for this color..."
+                              className="w-full pl-9 pr-4 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none bg-white text-sm font-semibold text-gray-800 shadow-sm hover:border-spirit-300 transition"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="space-y-2 shrink-0 self-end">
+                          <button
+                            type="button"
+                            onClick={handleAddVariant}
+                            className="px-4 py-3 rounded-lg bg-spirit-900 text-white font-bold text-sm hover:bg-spirit-800 transition shadow-sm"
+                          >
+                            Add
+                          </button>
+                        </div>
+                      </>
+                    )}
+
+                    {/* Herbs / Cosmetics: just a "Variant" toggle — "Yes" opens a popup to add one or more
+                        Weight/Volume & Price combinations (plus Shade, for Cosmetics). "No" means a single simple price. */}
+                    {(productForm.productType === "Herbs" || productForm.productType === "Cosmetics") && (
+                      <div className="space-y-2 flex-1 min-w-[150px]">
+                        <label className="block text-xs font-bold text-gray-700 uppercase tracking-wide">Variant</label>
+                        <div className="relative">
+                          <select
+                            value={hasMultipleWeights ? "yes" : "no"}
+                            onChange={(e) => {
+                              const yes = e.target.value === "yes";
+                              setHasMultipleWeights(yes);
+                              if (yes) {
+                                setExtraWeightRows((prev) =>
+                                  prev.length > 0 ? prev : [{ name: "", colorHex: "#c48a7a", size: "", price: "" }]
+                                );
+                                setShowWeightVariantModal(true);
+                              } else {
+                                setExtraWeightRows([]);
+                                setShowWeightVariantModal(false);
+                                if ((productForm.variants || []).length > 0) {
+                                  setProductForm((prev) => ({ ...prev, variants: [] }));
+                                }
+                              }
+                            }}
+                            className="w-full appearance-none pl-3 pr-7 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none bg-white text-sm font-semibold text-gray-800 shadow-sm hover:border-spirit-300 transition cursor-pointer"
+                          >
+                            <option value="no">No</option>
+                            <option value="yes">Yes</option>
+                          </select>
+                          <ChevronDown className="w-3.5 h-3.5 text-gray-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        </div>
+                        {hasMultipleWeights && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setExtraWeightRows((prev) =>
+                                prev.length > 0 ? prev : [{ name: "", colorHex: "#c48a7a", size: "", price: "" }]
+                              );
+                              setShowWeightVariantModal(true);
+                            }}
+                            className="text-xs font-bold text-spirit-700 hover:text-spirit-900 underline underline-offset-2 cursor-pointer"
+                          >
+                            Manage weights &amp; prices ({(productForm.variants || []).length} saved)
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Cover Image URL */}
+                    <div className="space-y-2 flex-1 min-w-[150px]">
+                      <label className="block text-xs font-bold text-gray-700 uppercase tracking-wide">
+                        Cover Image URL <span className="text-red-500">*</span>
+                      </label>
+                      <div className="flex gap-2">
+                        <div className="relative flex-1">
+                          <ImageIcon className="w-4 h-4 text-spirit-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="text"
+                            required
+                            value={productForm.image}
+                            onChange={(e) =>
+                              setProductForm({
+                                ...productForm,
+                                image: e.target.value,
+                              })
+                            }
+                            className="w-full pl-9 pr-4 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none bg-white text-sm font-semibold text-gray-800 shadow-sm hover:border-spirit-300 transition"
+                            placeholder="https://images.unsplash.com/..."
+                          />
+                        </div>
+                        {productForm.image && (
+                          <div className="w-11 h-11 rounded-lg overflow-hidden border border-gray-200 shrink-0 relative">
+                            <img src={productForm.image} alt="Preview" className="w-full h-full object-cover" />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Add Gallery Images or Videos */}
+                    <div className="space-y-2 flex-1 min-w-[150px]">
+                      <label className="block text-xs font-bold text-gray-700 uppercase tracking-wide">
+                        Add Gallery Images or Videos
+                      </label>
+                      <div className="flex gap-2">
+                        <div className="relative flex-1">
+                          <ImageIcon className="w-4 h-4 text-spirit-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="text"
+                            value={galleryImageInput}
+                            onChange={(e) => setGalleryImageInput(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                handleAddGalleryImage();
+                              }
+                            }}
+                            className="w-full pl-9 pr-4 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none bg-white text-sm font-semibold text-gray-800 shadow-sm hover:border-spirit-300 transition"
+                            placeholder="Image URL, YouTube/Vimeo link, or .mp4 URL — press Add..."
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleAddGalleryImage}
+                          className="px-4 rounded-lg bg-spirit-900 text-white font-bold text-sm hover:bg-spirit-800 transition shrink-0 shadow-sm"
+                        >
+                          Add
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-gray-400">
+                        Videos are shown with a play button in the gallery and open in the product page's main viewer.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Added variant combinations — Clothing, Herbs & Cosmetics */}
+                  {(productForm.productType === "Clothing" ||
+                    productForm.productType === "Herbs" ||
+                    productForm.productType === "Cosmetics") &&
+                    productForm.variants &&
+                    productForm.variants.length > 0 && (
+                      <div className="flex flex-wrap gap-2">
+                        {productForm.variants.map((variant, index) => (
+                          <div
+                            key={index}
+                            className="flex items-center gap-2 bg-white border border-gray-200 rounded-full pl-1.5 pr-3 py-1.5 shadow-sm"
+                          >
+                            {variant.name && (
+                              <span
+                                className="w-5 h-5 rounded-full border border-black/10 shrink-0"
+                                style={{ backgroundColor: variant.colorHex || "#c48a7a" }}
+                              />
+                            )}
+                            <span className="text-xs font-semibold text-gray-700">
+                              {[variant.name, variant.size].filter(Boolean).join(" · ")}
+                            </span>
+                            {variant.price && (
+                              <span className="text-xs font-bold text-spirit-900">{variant.price}</span>
+                            )}
+                            {variant.sku && (
+                              <span className="text-[10px] font-mono text-gray-400">{variant.sku}</span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveVariant(index)}
+                              className="text-gray-400 hover:text-red-500 transition"
+                              title="Remove variant"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                  {/* Cover image presets */}
+                  <div>
+                    <span className="text-[11px] text-gray-400 block mb-1 font-medium">
+                      Curated Spiritual Presets:
+                    </span>
+                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                      {[
+                        { name: "Aqeeq Ring", url: "https://images.unsplash.com/photo-1605100804763-247f67b3557e?q=80&w=600&auto=format&fit=crop" },
+                        { name: "Tasbih / Beads", url: "https://images.unsplash.com/photo-1590076215667-875d4ef2d7ee?q=80&w=600&auto=format&fit=crop" },
+                        { name: "Pure Oud / Musk", url: "https://images.unsplash.com/photo-1592945403244-b3fbafd7f539?q=80&w=600&auto=format&fit=crop" },
+                        { name: "Holy Quran / Book", url: "https://images.unsplash.com/photo-1609599006353-e629aaabfeae?q=80&w=600&auto=format&fit=crop" },
+                        { name: "Zamzam Flacon", url: "https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?q=80&w=600&auto=format&fit=crop" },
+                        { name: "Calligraphy Slate", url: "https://images.unsplash.com/photo-1579783902614-a3fb3927b675?q=80&w=600&auto=format&fit=crop" },
+                      ].map((preset) => (
+                        <button
+                          type="button"
+                          key={preset.name}
+                          onClick={() => setProductForm({ ...productForm, image: preset.url })}
+                          className="text-[11px] px-2 py-1 rounded border border-gray-200 text-gray-600 hover:border-spirit-500 hover:text-spirit-900 bg-white text-left truncate transition cursor-pointer"
+                        >
+                          {preset.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Gallery thumbnails */}
+                  {productForm.gallery && productForm.gallery.length > 0 && (
+                    <div className="grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-8 gap-2">
+                      {productForm.gallery.map((url, index) => {
+                        const isVideo = isVideoUrl(url);
+                        const videoThumb = isVideo ? getVideoThumbnail(url) : null;
+                        return (
+                          <div
+                            key={index}
+                            className="relative group aspect-square rounded-lg overflow-hidden border border-gray-200 bg-gray-900"
+                          >
+                            {isVideo ? (
+                              <>
+                                {videoThumb ? (
+                                  <img src={videoThumb} alt={`Gallery video ${index + 1}`} className="w-full h-full object-cover opacity-80" />
+                                ) : (
+                                  <div className="w-full h-full flex items-center justify-center bg-gray-800">
+                                    <Film className="w-6 h-6 text-gray-400" />
+                                  </div>
+                                )}
+                                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                                  <PlayCircle className="w-7 h-7 text-white drop-shadow" />
+                                </div>
+                              </>
+                            ) : (
+                              <img src={url} alt={`Gallery ${index + 1}`} className="w-full h-full object-cover" />
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveGalleryImage(index)}
+                              className="absolute top-1 right-1 bg-black/60 text-white rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity"
+                              title={isVideo ? "Remove video" : "Remove image"}
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <p className="text-[11px] text-spirit-700/70">
+                    Product type determines which extra options appear here (e.g. ring size &amp; material, or priced color/size &amp; shade/weight combinations) and how they're presented to shoppers on the product page. The cover image is used in listings &amp; cards; gallery images appear on the product detail page.
+                  </p>
+
+                {/* Storefront Display Area & Section Placement — moved inside Product Classification */}
                 <div className="bg-spirit-50/50 p-6 rounded-xl border border-spirit-100 space-y-5">
                   <div className="flex items-center justify-between pb-3 border-b border-spirit-100">
                     <div>
@@ -4673,8 +7372,16 @@ create policy "Enable all access for all users" on public.posts for all using (t
 
                     {/* Sale Price */}
                     <div>
-                      <label className="block text-xs font-bold text-gray-500 uppercase mb-1">
-                        Sale Price
+                      <label className="block text-xs font-bold text-gray-500 uppercase mb-1 flex items-center justify-between">
+                        <span>Sale Price</span>
+                        {(() => {
+                          const discount = getDiscountPercent(productForm.price, productForm.salePrice);
+                          return discount !== null ? (
+                            <span className="normal-case font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full text-[11px]">
+                              -{discount}% off
+                            </span>
+                          ) : null;
+                        })()}
                       </label>
                       <input
                         type="text"
@@ -4688,6 +7395,28 @@ create policy "Enable all access for all users" on public.posts for all using (t
                         className="w-full px-3 py-2 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none text-sm"
                         placeholder="Leave empty for no sale"
                       />
+                    </div>
+
+                    {/* Sale Tag */}
+                    <div>
+                      <label className="block text-xs font-bold text-gray-500 uppercase mb-1">
+                        Sale Tag (Badge Text)
+                      </label>
+                      <input
+                        type="text"
+                        value={productForm.saleTag || ""}
+                        onChange={(e) =>
+                          setProductForm({
+                            ...productForm,
+                            saleTag: e.target.value,
+                          })
+                        }
+                        className="w-full px-3 py-2 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none text-sm"
+                        placeholder='e.g. Flash Sale, Clearance (defaults to "Sale")'
+                      />
+                      <p className="text-[11px] text-gray-500 mt-1">
+                        Shown as the badge on the product while a sale price is active. The percent off above is calculated automatically.
+                      </p>
                     </div>
 
                     {/* Sale Dates */}
@@ -4726,27 +7455,221 @@ create policy "Enable all access for all users" on public.posts for all using (t
                       </div>
                     </div>
                   </div>
+                  </div>
+
+                  {/* Merchandising Numbers (Sold Count, Stock Count & Rating) — moved inside Product Classification */}
+                  <div className="bg-gray-50 p-6 rounded-xl border border-gray-200">
+                    <h4 className="text-sm font-bold text-gray-800 uppercase tracking-wide mb-4 flex items-center">
+                      Sold Count, Stock &amp; Rating{" "}
+                      <span className="ml-2 text-xs text-gray-500 font-normal">
+                        (Optional)
+                      </span>
+                    </h4>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+                      <div>
+                        <label className="block text-xs font-bold text-gray-500 uppercase mb-1">
+                          Sold Count
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={productForm.soldCount ?? ""}
+                          onChange={(e) =>
+                            setProductForm({
+                              ...productForm,
+                              soldCount: e.target.value === "" ? undefined : Math.max(0, parseInt(e.target.value, 10) || 0),
+                            })
+                          }
+                          className="w-full px-3 py-2 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none text-sm"
+                          placeholder="e.g. 2300"
+                        />
+                        <p className="text-[11px] text-gray-500 mt-1">
+                          Shown on the product card as "{"{"}count{"}"}+ sold". Leave empty to hide.
+                        </p>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-gray-500 uppercase mb-1">
+                          Stock Count
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={productForm.stockCount ?? ""}
+                          onChange={(e) =>
+                            setProductForm({
+                              ...productForm,
+                              stockCount: e.target.value === "" ? undefined : Math.max(0, parseInt(e.target.value, 10) || 0),
+                            })
+                          }
+                          className="w-full px-3 py-2 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none text-sm"
+                          placeholder="e.g. 14"
+                        />
+                        <p className="text-[11px] text-gray-500 mt-1">
+                          Shows "Only X left" (urgency) at 20 or fewer, otherwise "X in stock". Leave empty to hide.
+                        </p>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-gray-500 uppercase mb-1">
+                          Rating (from customer reviews)
+                        </label>
+                        {(() => {
+                          const current = products.find((p) => p.id === editProductId);
+                          const rating = current?.rating;
+                          const reviewCount = current?.reviewCount || 0;
+                          return (
+                            <div className="w-full px-3 py-2 rounded-lg border border-dashed border-gray-300 bg-white text-sm flex items-center gap-1.5">
+                              {typeof rating === "number" ? (
+                                <>
+                                  <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                                  <span className="font-bold text-gray-800">{rating.toFixed(1)}</span>
+                                  <span className="text-gray-400">· {reviewCount} review{reviewCount === 1 ? "" : "s"}</span>
+                                </>
+                              ) : (
+                                <span className="text-gray-400">No reviews yet</span>
+                              )}
+                            </div>
+                          );
+                        })()}
+                        <p className="text-[11px] text-gray-500 mt-1">
+                          Read-only — calculated automatically from customer reviews. Manage reviews in the "Product Reviews" tab.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Digital Delivery (Virtual / Downloadable Products) — moved inside Product Classification */}
+                  <div className="bg-gray-50 p-6 rounded-xl border border-gray-200">
+                    <h4 className="text-sm font-bold text-gray-800 uppercase tracking-wide mb-4 flex items-center">
+                      Digital Delivery{" "}
+                      <span className="ml-2 text-xs text-gray-500 font-normal">
+                        (Optional)
+                      </span>
+                    </h4>
+
+                    <div className="flex items-center mb-4">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setProductForm({
+                            ...productForm,
+                            isVirtual: !productForm.isVirtual,
+                          })
+                        }
+                        className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${productForm.isVirtual ? "bg-emerald-600" : "bg-gray-200"}`}
+                      >
+                        <span className="sr-only">Use setting</span>
+                        <span
+                          aria-hidden="true"
+                          className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${productForm.isVirtual ? "translate-x-5" : "translate-x-0"}`}
+                        />
+                      </button>
+                      <span className="ml-3 text-sm font-bold text-gray-700 flex items-center">
+                        <Download className="w-4 h-4 mr-2 text-gray-500" />
+                        Virtual / Downloadable Product
+                      </span>
+                    </div>
+
+                    {productForm.isVirtual && (
+                      <div className="pl-1">
+                        <p className="text-xs text-gray-500 mb-3">
+                          Upload the file customers will receive. It is emailed automatically (with a secure, expiring link)
+                          once an order is marked <strong>Paid</strong>, and stays available for re-download from the
+                          customer's <strong>My Orders</strong> dashboard.
+                        </p>
+
+                        <input
+                          type="file"
+                          id="downloadFileInput"
+                          onChange={handleDownloadFileSelect}
+                          className="hidden"
+                          disabled={isUploadingDownloadFile}
+                        />
+                        <label
+                          htmlFor="downloadFileInput"
+                          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-gray-300 bg-white text-sm font-bold text-gray-700 cursor-pointer hover:border-spirit-400 hover:text-spirit-700 transition ${isUploadingDownloadFile ? "opacity-60 pointer-events-none" : ""}`}
+                        >
+                          {isUploadingDownloadFile ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <UploadCloud className="w-4 h-4" />
+                          )}
+                          {isUploadingDownloadFile
+                            ? "Uploading..."
+                            : productForm.downloadFilePath
+                            ? "Replace File"
+                            : "Upload File"}
+                        </label>
+
+                        {productForm.downloadFilePath && !isUploadingDownloadFile && (
+                          <div className="mt-3 flex items-center gap-2 text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+                            <FileText className="w-3.5 h-3.5 shrink-0" />
+                            <span className="font-mono truncate">
+                              {productForm.downloadFilePath.split("/").pop()}
+                            </span>
+                          </div>
+                        )}
+
+                        {downloadFileUploadError && (
+                          <p className="mt-2 text-xs text-red-600 font-semibold">{downloadFileUploadError}</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  </div>
+                  )}
                 </div>
 
-                <div>
-                  <label className="block text-sm font-bold text-gray-700 mb-2">
-                    Description
-                  </label>
-                  <textarea
-                    rows={4}
-                    value={productForm.description}
-                    onChange={(e) =>
-                      setProductForm({
-                        ...productForm,
-                        description: e.target.value,
-                      })
-                    }
-                    className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none resize-none"
-                    placeholder="Detailed product description..."
-                  />
+                {/* Design Your Product Page — collapsed by default, expanded via the arrow button */}
+                <div className="relative border border-gray-200 rounded-md">
+                  <button
+                    type="button"
+                    onClick={() => setShowDesignSection((v) => !v)}
+                    className={`group relative w-full flex items-center justify-between pl-5 pr-9 py-6 bg-spirit-900 hover:bg-spirit-800 transition-colors text-left ${showDesignSection ? "rounded-t-md" : "rounded-md"}`}
+                  >
+                    <span className="text-sm font-bold text-spirit-200 group-hover:text-white uppercase tracking-wide transition-colors">
+                      Design Your Product Page{" "}
+                      <span className="ml-2 text-xs text-spirit-300 group-hover:text-white/80 font-normal normal-case transition-colors">
+                        (headings, rich text, images, video, buttons &amp; more)
+                      </span>
+                    </span>
+                    <span className="absolute -right-3 top-1/2 -translate-y-1/2 z-10 flex items-center justify-center w-6 h-6 rounded-full border-2 border-white bg-spirit-700 group-hover:bg-accent-600 shadow-lg transition-all duration-300">
+                      <ChevronDown
+                        size={13}
+                        className={`text-white transition-transform duration-300 ${showDesignSection ? "rotate-180" : ""}`}
+                      />
+                    </span>
+                  </button>
+                  {showDesignSection && (
+                    <div className="p-5 border-t border-gray-100 animate-fade-in rounded-b-md">
+                      <div className="border border-gray-200 rounded-lg overflow-hidden min-h-[300px]">
+                        <RichTextEditor
+                          key={editProductId || "new"}
+                          initialValue={productForm.content || ""}
+                          onChange={(content) =>
+                            setProductForm({ ...productForm, content })
+                          }
+                          startEmpty
+                        />
+                      </div>
+                      <p className="text-xs text-gray-500 mt-1">
+                        Optional — if left empty, the product page falls back to the Short Description above.
+                      </p>
+                    </div>
+                  )}
                 </div>
 
-                <div className="flex justify-end pt-4 border-t border-gray-100">
+                <div className="flex justify-end items-center gap-2 pt-4 border-t border-gray-100">
+                  <button
+                    type="button"
+                    onClick={() => setShowProductPreview(true)}
+                    className="mr-auto bg-white text-spirit-700 font-bold px-6 py-3 rounded-lg border-2 border-spirit-200 hover:border-spirit-400 hover:bg-spirit-50 transition flex items-center"
+                    title="See how this product page will look to shoppers, including any unsaved changes"
+                  >
+                    <Eye className="w-5 h-5 mr-2" /> Preview Product
+                  </button>
                   <button
                     type="button"
                     onClick={handleSwitchToProductList}
@@ -4756,10 +7679,10 @@ create policy "Enable all access for all users" on public.posts for all using (t
                   </button>
                   <button
                     type="submit"
-                    disabled={isLoading}
+                    disabled={isSavingProduct}
                     className="bg-spirit-900 text-white font-bold px-8 py-3 rounded-lg hover:bg-spirit-800 transition shadow-lg flex items-center"
                   >
-                    {isLoading ? (
+                    {isSavingProduct ? (
                       <Loader2 className="animate-spin w-5 h-5 mr-2" />
                     ) : (
                       <Save className="w-5 h-5 mr-2" />
@@ -4771,6 +7694,214 @@ create policy "Enable all access for all users" on public.posts for all using (t
             )}
           </div>
         )}
+
+        {showProductPreview && (
+          <ProductPreviewModal product={productForm} onClose={() => setShowProductPreview(false)} />
+        )}
+
+        {/* Herbs/Cosmetics: popup for adding every Weight/Volume + Price (+ Shade, for Cosmetics) combination */}
+        {showWeightVariantModal && (
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl shadow-2xl border border-gray-200 max-w-lg w-full p-6 max-h-[90vh] flex flex-col animate-fade-in">
+              <div className="flex items-start justify-between mb-1">
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-spirit-100 to-spirit-50 border border-spirit-100 flex items-center justify-center shrink-0">
+                    <Scale className="w-5 h-5 text-spirit-700" />
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-serif font-bold text-gray-900">Weights &amp; Prices</h3>
+                    <p className="text-xs text-gray-500">Add one or more weight/volume options, each with its own price</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeWeightVariantModal}
+                  className="text-gray-400 hover:text-gray-600 p-1.5 rounded-lg hover:bg-gray-100 transition cursor-pointer shrink-0"
+                  title="Close"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto mt-4 space-y-3 pr-1 -mr-1">
+                {extraWeightRows.map((row, rowIndex) => (
+                  <div
+                    key={rowIndex}
+                    className="flex items-end gap-2 bg-spirit-50/60 border border-spirit-100 rounded-xl p-3"
+                  >
+                    {productForm.productType === "Cosmetics" && (
+                      <div className="flex-1 space-y-1.5">
+                        <label className="block text-[11px] font-bold text-gray-600 uppercase tracking-wide">Shade</label>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="color"
+                            value={row.colorHex}
+                            onChange={(e) => updateExtraWeightRow(rowIndex, "colorHex", e.target.value)}
+                            title="Click to pick a color"
+                            className="w-9 h-9 rounded-full border-2 border-gray-200 cursor-pointer shadow-sm hover:border-spirit-300 transition shrink-0 p-0 [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch-wrapper]:rounded-full [&::-webkit-color-swatch]:rounded-full [&::-webkit-color-swatch]:border-none [&::-moz-color-swatch]:rounded-full [&::-moz-color-swatch]:border-none"
+                          />
+                          <input
+                            type="text"
+                            value={row.name}
+                            onChange={(e) => updateExtraWeightRow(rowIndex, "name", e.target.value)}
+                            placeholder="e.g. Rose Gold"
+                            className="w-full px-3 py-2.5 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none bg-white text-sm font-semibold text-gray-800 shadow-sm hover:border-spirit-300 transition"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex-1 space-y-1.5">
+                      <label className="block text-[11px] font-bold text-gray-600 uppercase tracking-wide">
+                        Weight / Volume
+                      </label>
+                      <div className="relative">
+                        <Scale className="w-4 h-4 text-spirit-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <select
+                          value={row.size}
+                          onChange={(e) => updateExtraWeightRow(rowIndex, "size", e.target.value)}
+                          className="w-full appearance-none pl-9 pr-7 py-2.5 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none bg-white text-sm font-semibold text-gray-800 shadow-sm hover:border-spirit-300 transition cursor-pointer"
+                        >
+                          <option value="">Select...</option>
+                          {WEIGHT_VOLUME_OPTIONS.map((s) => (
+                            <option key={s} value={s}>
+                              {s}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown className="w-3.5 h-3.5 text-gray-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      </div>
+                    </div>
+
+                    <div className="flex-1 space-y-1.5">
+                      <label className="block text-[11px] font-bold text-gray-600 uppercase tracking-wide">Price</label>
+                      <div className="relative">
+                        <Tag className="w-4 h-4 text-spirit-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={row.price}
+                          onChange={(e) => updateExtraWeightRow(rowIndex, "price", e.target.value)}
+                          placeholder="e.g. $20.00"
+                          className="w-full pl-9 pr-4 py-2.5 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none bg-white text-sm font-semibold text-gray-800 shadow-sm hover:border-spirit-300 transition"
+                        />
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => removeExtraWeightRow(rowIndex)}
+                      disabled={extraWeightRows.length === 1}
+                      className="text-gray-400 hover:text-red-500 disabled:opacity-30 disabled:pointer-events-none transition p-2.5 shrink-0"
+                      title="Remove this row"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+
+                <button
+                  type="button"
+                  onClick={addExtraWeightRow}
+                  className="w-full flex items-center justify-center gap-1.5 py-2.5 rounded-lg border-2 border-dashed border-spirit-200 text-spirit-700 hover:border-spirit-400 hover:bg-spirit-50 transition text-sm font-bold cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  Add another weight
+                </button>
+              </div>
+
+              <div className="flex items-center justify-end gap-3 mt-3 pt-4 border-t border-gray-100">
+                <button
+                  type="button"
+                  onClick={closeWeightVariantModal}
+                  className="px-4 py-2.5 rounded-lg text-sm font-bold text-gray-600 hover:bg-gray-100 transition cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAddVariant}
+                  className="px-5 py-2.5 rounded-lg bg-spirit-900 text-white font-bold text-sm hover:bg-spirit-800 transition cursor-pointer"
+                >
+                  Save Variants
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Product Classification Tour Guide */}
+        {showProductTour && (
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl shadow-2xl border border-gray-200 max-w-md w-full p-6 animate-fade-in">
+              <div className="flex items-start justify-between mb-4">
+                <div className="w-11 h-11 rounded-xl bg-spirit-50 border border-spirit-100 flex items-center justify-center shrink-0">
+                  {React.createElement(PRODUCT_TOUR_STEPS[productTourStep].icon, {
+                    className: "w-5 h-5 text-spirit-700",
+                  })}
+                </div>
+                <button
+                  type="button"
+                  onClick={closeProductTour}
+                  className="text-gray-400 hover:text-gray-600 p-1.5 rounded-lg hover:bg-gray-100 transition cursor-pointer"
+                  title="Close guide"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <p className="text-[11px] font-bold text-spirit-700 uppercase tracking-wide mb-1">
+                Adding a Product · Step {productTourStep + 1} of {PRODUCT_TOUR_STEPS.length}
+              </p>
+              <h3 className="text-lg font-serif font-bold text-gray-900 mb-2">
+                {PRODUCT_TOUR_STEPS[productTourStep].title}
+              </h3>
+              <p className="text-sm text-gray-600 leading-relaxed mb-6">
+                {PRODUCT_TOUR_STEPS[productTourStep].description}
+              </p>
+
+              <div className="flex items-center justify-center gap-1.5 mb-5">
+                {PRODUCT_TOUR_STEPS.map((_, i) => (
+                  <span
+                    key={i}
+                    className={`h-1.5 rounded-full transition-all ${
+                      i === productTourStep ? "w-6 bg-spirit-900" : "w-1.5 bg-gray-200"
+                    }`}
+                  />
+                ))}
+              </div>
+
+              <div className="flex items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => setProductTourStep((s) => Math.max(0, s - 1))}
+                  disabled={productTourStep === 0}
+                  className="px-4 py-2 rounded-lg text-sm font-bold text-gray-600 hover:bg-gray-100 transition disabled:opacity-0 disabled:pointer-events-none cursor-pointer"
+                >
+                  Back
+                </button>
+                {productTourStep < PRODUCT_TOUR_STEPS.length - 1 ? (
+                  <button
+                    type="button"
+                    onClick={() => setProductTourStep((s) => Math.min(PRODUCT_TOUR_STEPS.length - 1, s + 1))}
+                    className="flex items-center gap-1.5 px-5 py-2 rounded-lg bg-spirit-900 text-white font-bold text-sm hover:bg-spirit-800 transition cursor-pointer"
+                  >
+                    Next
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={closeProductTour}
+                    className="px-5 py-2 rounded-lg bg-spirit-900 text-white font-bold text-sm hover:bg-spirit-800 transition cursor-pointer"
+                  >
+                    Got it
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Delete Confirmation Modal */}
         {deleteDialog.isOpen && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
@@ -4794,8 +7925,21 @@ create policy "Enable all access for all users" on public.posts for all using (t
             </div>
           </div>
         )}
+
+        {mustChangePassword && adminSession && (
+          <ChangeAdminPasswordModal
+            session={adminSession}
+            forced={mustChangePassword}
+            onClose={() => setMustChangePassword(false)}
+            onNotification={(msg) => {
+              setNotification(msg);
+              setTimeout(() => setNotification(null), 3000);
+            }}
+          />
+        )}
       </main>
     </div>
+    </AdminSessionProvider>
   );
 };
 

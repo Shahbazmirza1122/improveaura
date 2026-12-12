@@ -14,7 +14,7 @@ const HadithBookPage: React.FC = () => {
 
   if (!book) {
     return (
-      <div className="bg-white min-h-screen pt-[70px] md:pt-[136px] pb-20 flex items-center justify-center">
+      <div className="bg-white min-h-screen  pb-20 flex items-center justify-center">
         <div className="text-center">
           <h1 className="text-2xl font-serif font-bold text-spirit-900 mb-3">Book Not Found</h1>
           <p className="text-slate-500 mb-6">We couldn't find that hadith collection.</p>
@@ -27,7 +27,7 @@ const HadithBookPage: React.FC = () => {
   }
 
   return (
-    <div className="bg-white min-h-screen pt-[70px] md:pt-[136px] pb-20 relative overflow-hidden">
+    <div className="bg-white min-h-screen  pb-20 relative overflow-hidden">
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
         <Link
           to="/hadith"

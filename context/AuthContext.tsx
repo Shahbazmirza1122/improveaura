@@ -2,6 +2,7 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { supabase } from '../lib/supabase';
 import { Session } from '@supabase/supabase-js';
+import { fetchCoinBalance } from '../lib/coins';
 
 export interface User {
   id: string;
@@ -15,10 +16,14 @@ interface AuthContextType {
   isAuthenticated: boolean;
   login: (email: string, password: string) => Promise<{ data: any; error: any }>;
   signup: (name: string, email: string, password: string) => Promise<{ data: any; error: any }>;
+  requestPasswordReset: (email: string) => Promise<{ data: any; error: any }>;
+  updatePassword: (newPassword: string) => Promise<{ data: any; error: any }>;
   logout: () => Promise<void>;
   loading: boolean;
   purchasedProductIds: string[];
   refreshPurchasedProducts: () => Promise<void>;
+  coinBalance: number;
+  refreshCoinBalance: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -28,6 +33,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [purchasedProductIds, setPurchasedProductIds] = useState<string[]>([]);
+  const [coinBalance, setCoinBalance] = useState<number>(0);
 
   useEffect(() => {
     // Check active session on startup
@@ -102,8 +108,18 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
   };
 
+  const refreshCoinBalance = async () => {
+    if (!user) {
+      setCoinBalance(0);
+      return;
+    }
+    const balance = await fetchCoinBalance(user.id);
+    setCoinBalance(balance);
+  };
+
   useEffect(() => {
     refreshPurchasedProducts();
+    refreshCoinBalance();
   }, [user]);
 
   const login = async (email: string, password: string) => {
@@ -128,6 +144,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         email,
         password,
         options: {
+          // Without this, Supabase falls back to the dashboard's configured
+          // "Site URL", which may be stale or point somewhere this SPA
+          // isn't served from — the confirmation link then lands on a dead
+          // page instead of back in the app. Pin it to our own /login route,
+          // the same way requestPasswordReset below pins its redirect.
+          emailRedirectTo: `${window.location.origin}/login`,
           data: {
             full_name: name,
           },
@@ -138,6 +160,32 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       return { 
         data: null, 
         error: { message: err.message || 'Failed to connect to authentication server.' } 
+      };
+    }
+  };
+
+  const requestPasswordReset = async (email: string) => {
+    try {
+      const { data, error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: `${window.location.origin}/reset-password`,
+      });
+      return { data, error };
+    } catch (err: any) {
+      return {
+        data: null,
+        error: { message: err.message || 'Failed to connect to authentication server.' }
+      };
+    }
+  };
+
+  const updatePassword = async (newPassword: string) => {
+    try {
+      const { data, error } = await supabase.auth.updateUser({ password: newPassword });
+      return { data, error };
+    } catch (err: any) {
+      return {
+        data: null,
+        error: { message: err.message || 'Failed to connect to authentication server.' }
       };
     }
   };
@@ -154,7 +202,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   };
 
   return (
-    <AuthContext.Provider value={{ user, session, isAuthenticated: !!user, login, signup, logout, loading, purchasedProductIds, refreshPurchasedProducts }}>
+    <AuthContext.Provider value={{ user, session, isAuthenticated: !!user, login, signup, requestPasswordReset, updatePassword, logout, loading, purchasedProductIds, refreshPurchasedProducts, coinBalance, refreshCoinBalance }}>
       {!loading && children}
     </AuthContext.Provider>
   );

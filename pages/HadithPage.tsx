@@ -18,7 +18,7 @@ const HadithPage: React.FC = () => {
   }, []);
 
   return (
-    <div className="bg-white min-h-screen pt-[70px] md:pt-[136px] pb-20 relative overflow-hidden">
+    <div className="bg-white min-h-screen  pb-20 relative overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="text-center mb-16 animate-fade-in pt-12">
           <span className="text-accent-600 font-bold tracking-[0.4em] uppercase text-xs mb-4 block">

@@ -4,44 +4,52 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Jaadu ki kaat - Roohani Ilaaj & Shifa</title>
+    <title>Your Trusted Hub for Spiritual Solutions</title>
     <meta name="description" content="A serene spiritual sanctuary offering guidance, healing services, and wisdom through a modern web experience." />
+    <!-- Versioned so the CDN/browser can't keep serving a stale cached
+         favicon from before a rebrand — bump this query string whenever
+         the favicon image itself changes. -->
+    <link rel="icon" type="image/png" href="/favicon.png?v=2" />
+    <link rel="apple-touch-icon" href="/favicon.png?v=2" />
     <script src="https://cdn.tailwindcss.com"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600&family=Lato:wght@300;400;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600&family=Lato:wght@300;400;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
     <script>
       tailwind.config = {
         theme: {
           extend: {
             fontFamily: {
               serif: ['Cinzel', 'serif'],
-              sans: ['Lato', 'sans-serif'],
+              sans: ['Lato', '"Noto Naskh Arabic"', 'sans-serif'],
+              urdu: ['"Noto Naskh Arabic"', '"Noto Nastaliq Urdu"', 'serif'],
             },
             colors: {
+              // Site-wide theme, built from the brand rose/maroon (#9E164A, #FFD4DF) — `spirit`
+              // and `accent` share the same scale so the whole site reads as one consistent rose.
               spirit: {
-                50: '#f0fdf9',
-                100: '#ccfbf1',
-                200: '#99f6e4',
-                300: '#5eead4',
-                400: '#2dd4bf',
-                500: '#14b8a6',
-                600: '#0d9488',
-                700: '#0f766e',
-                800: '#0b4d45',
-                900: '#073630',
-                950: '#03201d',
+                50: '#fff4f7',
+                100: '#ffd4df',
+                200: '#ffb3c7',
+                300: '#ff8cae',
+                400: '#f2608e',
+                500: '#d43a72',
+                600: '#9e164a',
+                700: '#7d1139',
+                800: '#5e0d2b',
+                900: '#45091f',
+                950: '#2c0714',
               },
               accent: {
-                50: '#f0fdf9',
-                100: '#d1fae5',
-                200: '#a7f3d0',
-                300: '#6ee7b7',
-                400: '#34d399',
-                500: '#10b981',
-                600: '#059669',
-                700: '#047857',
-                800: '#065f46',
-                900: '#073630',
-                950: '#03201d',
+                50: '#fff4f7',
+                100: '#ffd4df',
+                200: '#ffb3c7',
+                300: '#ff8cae',
+                400: '#f2608e',
+                500: '#d43a72',
+                600: '#9e164a',
+                700: '#7d1139',
+                800: '#5e0d2b',
+                900: '#45091f',
+                950: '#2c0714',
               }
             },
             animation: {
@@ -63,6 +71,10 @@
               'marquee': 'marquee 25s linear infinite',
               'typing': 'typing 3.5s steps(40, end), blink .75s step-end infinite',
               'typing-infinite': 'typing-infinite 5s steps(40, end) infinite, blink .75s step-end infinite',
+              'icon-zoom': 'iconZoom 1s ease-in-out infinite',
+              'text-pulse': 'textPulse 1.8s ease-in-out infinite',
+              'vibrate': 'vibrate 1.5s ease-in-out infinite',
+              'block-reveal': 'blockReveal 0.5s ease-in forwards',
             },
             keyframes: {
               fadeIn: {
@@ -92,6 +104,10 @@
               zoomInUp: {
                 '0%': { opacity: '0', transform: 'scale(0.9) translateY(20px)' },
                 '100%': { opacity: '1', transform: 'scale(1) translateY(0)' },
+              },
+              blockReveal: {
+                '0%': { opacity: '1', transform: 'scale(1)' },
+                '100%': { opacity: '0', transform: 'scale(0)' },
               },
               bounceIn: {
                 '0%': { opacity: '0', transform: 'scale(0.3)' },
@@ -141,7 +157,32 @@
               },
               blink: {
                 'from, to': { borderColor: 'transparent' },
-                '50%': { borderColor: '#10b981' }, // accent-500 color
+                '50%': { borderColor: '#d43a72' }, // accent-500 color
+              },
+              iconZoom: {
+                '0%, 100%': { transform: 'scale(1)' },
+                '50%': { transform: 'scale(1.3)' },
+              },
+              textPulse: {
+                '0%, 100%': { transform: 'scale(1)', fontWeight: '800' },
+                '50%': { transform: 'scale(1.1)', fontWeight: '900' },
+              },
+              vibrate: {
+                // A denser, more frequent buzz — a shorter still period and
+                // more rapid oscillations per cycle than a single quick shake.
+                '0%, 65%, 100%': { transform: 'translateX(0) rotate(0deg)' },
+                '67%': { transform: 'translateX(-2.5px) rotate(-5deg)' },
+                '69%': { transform: 'translateX(2.5px) rotate(5deg)' },
+                '71%': { transform: 'translateX(-2.5px) rotate(-5deg)' },
+                '73%': { transform: 'translateX(2.5px) rotate(5deg)' },
+                '75%': { transform: 'translateX(-2.5px) rotate(-5deg)' },
+                '77%': { transform: 'translateX(2.5px) rotate(5deg)' },
+                '79%': { transform: 'translateX(-2px) rotate(-4deg)' },
+                '81%': { transform: 'translateX(2px) rotate(4deg)' },
+                '83%': { transform: 'translateX(-1.5px) rotate(-3deg)' },
+                '85%': { transform: 'translateX(1.5px) rotate(3deg)' },
+                '87%': { transform: 'translateX(-1px) rotate(-2deg)' },
+                '89%': { transform: 'translateX(1px) rotate(2deg)' },
               }
             }
           }
@@ -157,11 +198,18 @@
         background: #f1f1f1;
       }
       .custom-scrollbar::-webkit-scrollbar-thumb {
-        background: #0d9488;
+        background: #9e164a;
         border-radius: 10px;
       }
       .pause-on-hover:hover {
         animation-play-state: paused;
+      }
+      /* Admin-editable nav menu items (lib/navMenuData.ts) use inline color
+         styles since their colors are dynamic, so this hover tint can't be a
+         Tailwind arbitrary-value class — it reads the color via a CSS var
+         set inline per item instead. */
+      .nav-arrow-hover:hover {
+        background-color: var(--hover-bg, transparent);
       }
       .mask-edges {
         mask-image: linear-gradient(to right, transparent, black 5%, black 95%, transparent);
@@ -187,6 +235,35 @@
         92%    { opacity: 1; }
         100%   { left: 10%; transform: translate(-50%, calc(-50% + 42px)) scale(0.82); opacity: 0; }
       }
+
+      /* Minimal stand-in for the `@tailwindcss/typography` plugin, which isn't
+         installed — every rich-text area (admin page builder, Short
+         Description editor, and the storefront renderers that display their
+         saved HTML) wraps its content in a `.prose` class expecting that
+         plugin's styles. Without it, Tailwind's own preflight reset strips
+         list markers entirely (`list-style: none`), so a bulleted/numbered
+         list the editor's toolbar correctly builds (the <ul>/<ol>/<li> tags
+         are really there) renders with no visible bullets/numbers at all —
+         this restores just enough of that styling to make lists, quotes and
+         headings actually look like lists, quotes and headings again.
+      */
+      .prose ul { list-style: disc; padding-left: 1.5em; margin: 0.75em 0; }
+      .prose ol { list-style: decimal; padding-left: 1.5em; margin: 0.75em 0; }
+      .prose ul ul, .prose ol ul { list-style-type: circle; }
+      .prose ul ol, .prose ol ol { list-style-type: decimal; }
+      .prose li { display: list-item; margin: 0.25em 0; }
+      .prose blockquote {
+        border-left: 3px solid #e2b8c4;
+        padding-left: 1em;
+        margin: 1em 0;
+        font-style: italic;
+        color: #57534e;
+      }
+      .prose h1, .prose h2, .prose h3, .prose h4 {
+        font-weight: 700;
+        margin: 0.75em 0 0.5em;
+      }
+      .prose a { color: #9e164a; text-decoration: underline; }
 
       /* Hide Google Translate completely, we will use custom button */
       .goog-te-banner-frame.skiptranslate { display: none !important; }

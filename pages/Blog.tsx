@@ -1,15 +1,17 @@
 
 import React, { useEffect, useState } from 'react';
-import { Calendar, User, ArrowRight, CircleX, Book, ChevronLeft, ChevronRight, Globe, Bookmark, MessageSquare, Eye, ArrowUpRight, Sparkles } from 'lucide-react';
+import { ArrowRight, CircleX, ChevronRight, ChevronLeft, Globe, Sparkles, Search, TrendingUp, HandHeart } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { BlogPost } from '../types';
 import { supabase } from '../lib/supabase';
 import { usePageSections } from '../hooks/usePageSections';
 import DynamicSection from '../components/DynamicSection';
+import { applySeoMeta } from '../lib/seoMeta';
 
 // --- Dummy Data for Demonstration ---
 import { BlogSectionsRenderer } from '../components/BlogSectionsRenderer';
+import { SpiritualRequestModal } from '../components/SpiritualRequestModal';
 
 const dummyLatestPost: BlogPost = {
   id: 'd1',
@@ -49,7 +51,7 @@ const dummyOtherPosts: BlogPost[] = [
     title: "The Evil Eye: Understanding and Protection in the Modern Age",
     excerpt: "Explore the ancient concept of the 'evil eye' (Nazar) and discover practical spiritual remedies and daily practices to protect your energy and blessings from envy.",
     content: "...",
-    author: "Jaadu ki kaat",
+    author: "Improveaura",
     date: "July 08, 2024",
     imageUrl: "https://images.unsplash.com/photo-1559819225-3b2a578358ab?q=80&w=800&auto=format&fit=crop",
     category: "Protection"
@@ -93,6 +95,76 @@ const dummyOtherPosts: BlogPost[] = [
     date: "June 10, 2024",
     imageUrl: "https://images.unsplash.com/photo-1543373014-cfe4f4bc1cdf?q=80&w=800&auto=format&fit=crop",
     category: "Wisdom"
+  },
+  {
+    id: 'd9',
+    title: "Cleansing Your Aura: A Daily Ritual for Spiritual Clarity",
+    excerpt: "Our energy field absorbs the noise of daily life. Learn simple, authentic practices to clear negativity and restore a radiant, peaceful aura.",
+    content: "...",
+    author: "Hakeem Luqman",
+    date: "June 03, 2024",
+    imageUrl: "https://images.unsplash.com/photo-1518199266791-5375a83190b7?q=80&w=800&auto=format&fit=crop",
+    category: "Aura & Energy"
+  },
+  {
+    id: 'd10',
+    title: "Signs of Nazar: Recognizing and Reversing the Evil Eye",
+    excerpt: "Envy carries a real spiritual weight. Discover the traditional signs of Nazar and the Prophetic remedies used to protect and reverse its effects.",
+    content: "...",
+    author: "Imam Al-Ghazali",
+    date: "May 27, 2024",
+    imageUrl: "https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?q=80&w=800&auto=format&fit=crop",
+    category: "Evil Eye & Protection"
+  },
+  {
+    id: 'd11',
+    title: "Hikmat Remedies for Everyday Ailments",
+    excerpt: "Long before modern medicine, Islamic Hikmat offered gentle, natural remedies rooted in Prophetic tradition. Explore time-tested cures for common ailments.",
+    content: "...",
+    author: "Hakeem Luqman",
+    date: "May 20, 2024",
+    imageUrl: "https://images.unsplash.com/photo-1556228453-efd6c1ff04f6?q=80&w=800&auto=format&fit=crop",
+    category: "Islamic Remedies"
+  },
+  {
+    id: 'd12',
+    title: "What Your Dreams Are Trying to Tell You",
+    excerpt: "Dreams have long been considered a window to the unseen. Learn how classical Islamic dream interpretation reads the symbols that visit us at night.",
+    content: "...",
+    author: "Ibn Sirin",
+    date: "May 13, 2024",
+    imageUrl: "https://images.unsplash.com/photo-1455642305367-68834a9d4337?q=80&w=800&auto=format&fit=crop",
+    category: "Dream Meanings"
+  },
+  {
+    id: 'd13',
+    title: "Stories of Transformation: Lives Touched by Sadaqah Jariyah",
+    excerpt: "Behind every sponsored Quran and every funded well is a story of real change. Read how ongoing charity continues to transform lives.",
+    content: "...",
+    author: "Improveaura",
+    date: "May 06, 2024",
+    imageUrl: "https://images.unsplash.com/photo-1609599006353-e629aaabfeae?q=80&w=800&auto=format&fit=crop",
+    category: "Impact Stories"
+  },
+  {
+    id: 'd14',
+    title: "The Spiritual Science of Isme Azam",
+    excerpt: "The Greatest Name carries a weight unlike any other dhikr. Learn its proper etiquette and the protection it offers when recited with sincerity.",
+    content: "...",
+    author: "Imam Al-Ghazali",
+    date: "Apr 29, 2024",
+    imageUrl: "https://images.unsplash.com/photo-1609599006353-e629aaabfeae?q=80&w=800&auto=format&fit=crop",
+    category: "Islamic Remedies"
+  },
+  {
+    id: 'd15',
+    title: "Recurring Dreams: What Islam Says About Repeated Visions",
+    excerpt: "When the same dream returns night after night, tradition says it carries a message worth paying attention to. Here's how to read it.",
+    content: "...",
+    author: "Ibn Sirin",
+    date: "Apr 22, 2024",
+    imageUrl: "https://images.unsplash.com/photo-1455642305367-68834a9d4337?q=80&w=800&auto=format&fit=crop",
+    category: "Dream Meanings"
   }
 ];
 
@@ -103,20 +175,55 @@ const Blog: React.FC = () => {
   const [gridPosts, setGridPosts] = useState<BlogPost[]>([]);
   const [allPagePosts, setAllPagePosts] = useState<BlogPost[]>([]);
   const [sections, setSections] = useState<any[]>([]);
+  const [officialCategories, setOfficialCategories] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchParams, setSearchParams] = useSearchParams();
   const [currentLang, setCurrentLang] = useState<'en' | 'ur'>('en');
-  const [savedBookmarks, setSavedBookmarks] = useState<string[]>([]);
+  const [searchInput, setSearchInput] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [isSpiritualRequestModalOpen, setIsSpiritualRequestModalOpen] = useState(false);
+  const POSTS_PER_PAGE = 6;
 
   const categoryFilter = searchParams.get('category');
   const searchFilter = searchParams.get('search');
 
-  const toggleBookmark = (e: React.MouseEvent, postId: string) => {
+  useEffect(() => {
+    const siteName = "Improveaura";
+    const title = categoryFilter
+      ? `${categoryFilter} Articles | ${siteName} Journal`
+      : searchFilter
+      ? `Search: "${searchFilter}" | ${siteName} Journal`
+      : `Spiritual Journal & Blog | ${siteName}`;
+    const description = categoryFilter
+      ? `Explore our collection of articles on ${categoryFilter} — authentic spiritual guidance, duas, and healing wisdom from ${siteName}.`
+      : `Authentic spiritual guidance, Islamic healing wisdom, dua, and Istikhara insights from the ${siteName} journal.`;
+
+    const cleanup = applySeoMeta({
+      title,
+      description,
+      canonical: window.location.origin + '/blog',
+      type: 'website',
+    });
+
+    return cleanup;
+  }, [categoryFilter, searchFilter]);
+
+  useEffect(() => {
+    setSearchInput(searchFilter || '');
+  }, [searchFilter]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [categoryFilter, searchFilter]);
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    e.stopPropagation();
-    setSavedBookmarks(prev => 
-      prev.includes(postId) ? prev.filter(id => id !== postId) : [...prev, postId]
-    );
+    const trimmed = searchInput.trim();
+    if (trimmed) {
+      setSearchParams({ search: trimmed }, { replace: true });
+    } else {
+      setSearchParams({}, { replace: true });
+    }
   };
 
   const handleLanguageToggle = () => {
@@ -156,24 +263,41 @@ const Blog: React.FC = () => {
             .neq('category', '_form_lead_')
             .neq('category', '_banner_')
             .neq('category', '_blog_section_')
+            .neq('category', '_blog_category_')
             .order('created_at', { ascending: false });
 
         try {
-            const [postsRes, sectionsRes] = await Promise.all([
+            const [postsRes, sectionsRes, categoriesRes] = await Promise.all([
               query,
-              supabase.from('posts').select('*').eq('category', '_blog_section_').order('created_at', { ascending: true })
+              supabase.from('posts').select('*').eq('category', '_blog_section_').order('created_at', { ascending: true }),
+              supabase.from('posts').select('*').eq('category', '_blog_category_').order('created_at', { ascending: true })
             ]);
-            
+
+            if (categoriesRes.data) {
+                setOfficialCategories(categoriesRes.data.map((c: any) => c.title));
+            }
+
             let rawPosts: BlogPost[];
             if (postsRes.error || !postsRes.data || postsRes.data.length === 0) {
                 rawPosts = [dummyLatestPost, ...dummyOtherPosts];
             } else {
-                const allParsed = (postsRes.data || []).map((p: any) => ({
-                    ...p,
-                    imageUrl: p.image_url || p.imageUrl,
-                    relatedIds: p.related_ids || p.relatedIds,
-                    isLatest: p.is_latest || p.isLatest
-                }));
+                const allParsed = (postsRes.data || []).map((p: any) => {
+                    const relatedRaw = p.related_ids || p.relatedIds;
+                    let tags: string[] | undefined;
+                    if (Array.isArray(relatedRaw) && relatedRaw.length > 0) {
+                        try {
+                            const parsed = JSON.parse(relatedRaw[0]);
+                            if (Array.isArray(parsed.tags)) tags = parsed.tags;
+                        } catch (e) {}
+                    }
+                    return {
+                        ...p,
+                        imageUrl: p.image_url || p.imageUrl,
+                        relatedIds: relatedRaw,
+                        isLatest: p.is_latest || p.isLatest,
+                        tags,
+                    };
+                });
                 
                 const validPagePosts = allParsed.filter(p => p.status !== 'draft');
                 setAllPagePosts(validPagePosts);
@@ -220,27 +344,45 @@ const Blog: React.FC = () => {
 
             if (searchFilter) {
                 const lowerQ = searchFilter.toLowerCase();
-                filtered = filtered.filter(p => 
-                    p.title.toLowerCase().includes(lowerQ) || 
+                filtered = filtered.filter(p =>
+                    p.title.toLowerCase().includes(lowerQ) ||
                     (p.content && p.content.toLowerCase().includes(lowerQ)) ||
-                    p.excerpt.toLowerCase().includes(lowerQ)
+                    p.excerpt.toLowerCase().includes(lowerQ) ||
+                    (p.tags && p.tags.some(t => t.toLowerCase().includes(lowerQ)))
                 );
             }
 
             // Top 3 featured cards
             if (!categoryFilter && !searchFilter) {
+              const fallbackPool = [dummyLatestPost, ...dummyOtherPosts];
               const top3 = filtered.slice(0, 3);
               // Ensure we always have 3 cards if possible
               if (top3.length < 3) {
-                const fallbackSources = [dummyLatestPost, ...dummyOtherPosts];
-                for (const fb of fallbackSources) {
+                for (const fb of fallbackPool) {
                   if (top3.length < 3 && !top3.some(item => item.id === fb.id)) {
                     top3.push(fb);
                   }
                 }
               }
               setFeaturedPosts(top3);
-              setGridPosts(filtered.slice(3));
+
+              // Fill the Article Grid with a few rows of demo content when
+              // real posts are scarce, so the layout (and pagination) stay
+              // populated until more real posts are published — once there
+              // are enough real posts this fallback never kicks in.
+              const GRID_FALLBACK_TARGET = 13;
+              const grid = filtered.slice(3);
+              if (grid.length < GRID_FALLBACK_TARGET) {
+                const usedIds = new Set([...top3.map(p => p.id), ...grid.map(p => p.id)]);
+                for (const fb of fallbackPool) {
+                  if (grid.length >= GRID_FALLBACK_TARGET) break;
+                  if (!usedIds.has(fb.id)) {
+                    grid.push(fb);
+                    usedIds.add(fb.id);
+                  }
+                }
+              }
+              setGridPosts(grid);
             } else {
               setFeaturedPosts(filtered.slice(0, 3));
               setGridPosts(filtered.slice(3));
@@ -272,18 +414,18 @@ const Blog: React.FC = () => {
   }, [categoryFilter, searchFilter]);
 
   const clearFilters = () => {
-      setSearchParams({});
+      setSearchParams({}, { replace: true });
   };
 
   const handleCategoryClick = (catName: string) => {
     if (catName === 'all') {
-      setSearchParams({});
+      setSearchParams({}, { replace: true });
     } else {
-      setSearchParams({ category: catName });
+      setSearchParams({ category: catName }, { replace: true });
     }
   };
 
-  // Compute unique categories with counts from allPosts
+  // Compute post counts per category from allPosts
   const categoryCounts: { [key: string]: number } = {};
   allPosts.forEach(p => {
     if (p.category) {
@@ -291,49 +433,126 @@ const Blog: React.FC = () => {
     }
   });
 
+  // The menu is driven by the admin-managed category list (created under
+  // Blog Post creation in Admin) so a category appears here as soon as it's
+  // added, even before any post uses it. Any category found only on posts
+  // (e.g. legacy/dummy data not registered in Admin) is appended as a
+  // fallback so existing content doesn't disappear from the menu.
+  const menuCategoryNames = [
+    ...officialCategories,
+    ...Object.keys(categoryCounts).filter(
+      (cat) => !officialCategories.some((oc) => oc.toLowerCase() === cat.toLowerCase())
+    ),
+  ];
+
   const categoriesList = [
-    { id: 'all', name: 'All', count: allPosts.length },
-    ...Object.keys(categoryCounts).map(cat => ({
+    { id: 'all', name: 'All Articles', count: allPosts.length },
+    ...menuCategoryNames.map(cat => ({
       id: cat,
       name: cat,
-      count: categoryCounts[cat]
+      count: categoryCounts[cat] || 0
     }))
   ];
 
-  return (
-    <div className="bg-[#FAF8F5] min-h-screen pt-[130px] md:pt-[150px] pb-24 relative overflow-hidden">
-      
-      {/* Background Ambient Warm & Sanctuary Glows */}
-      <div className="absolute top-20 left-1/4 -translate-x-1/2 w-[550px] h-[550px] bg-spirit-300/15 rounded-full blur-[140px] pointer-events-none" />
-      <div className="absolute top-10 right-1/4 translate-x-1/2 w-[550px] h-[550px] bg-amber-400/10 rounded-full blur-[130px] pointer-events-none" />
+  // The single large "Featured Article" (replaces the old 3-up featured
+  // grid) — only shown on the unfiltered landing view, same condition the
+  // old 3-card section used.
+  const mainFeatured = !categoryFilter && !searchFilter ? featuredPosts[0] : undefined;
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-        
-        {/* Top Header Section (Centered Title & Subtitle Matching Reference Layout) */}
-        <div className="text-center mb-10 pt-2 sm:pt-4 relative">
-          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white text-spirit-900 text-xs sm:text-sm font-medium mb-4 shadow-sm border border-spirit-200/80">
-            <Sparkles className="w-3.5 h-3.5 text-accent-500" />
-            <span>Sacred Insights & Prophetic Healing</span>
+  // "Popular" sidebar widget — the next few most recent posts after the
+  // featured one, so the sidebar stays populated even with very few real
+  // posts in the database.
+  const sidebarPosts = [...featuredPosts.slice(mainFeatured ? 1 : 0), ...gridPosts].slice(0, 4);
+
+  const totalPages = Math.max(1, Math.ceil(gridPosts.length / POSTS_PER_PAGE));
+  const paginatedGridPosts = gridPosts.slice(
+    (currentPage - 1) * POSTS_PER_PAGE,
+    currentPage * POSTS_PER_PAGE,
+  );
+
+  // Mirrors the condition for the final branch of the loading/sections/empty
+  // ternary below — used to show the full-width CTA banner (which lives
+  // outside the max-w-7xl wrapper) only when that branch is the one rendering.
+  const showArticleContent =
+    !loading &&
+    !(sections.length > 0 && !categoryFilter && !searchFilter) &&
+    !(gridPosts.length === 0 && !mainFeatured);
+
+  return (
+    <div className="bg-[#FAF8F5] min-h-screen pb-24 relative overflow-hidden">
+
+      {/* --- Hero Banner: full width (edge-to-edge), left-aligned heading + search --- */}
+      <div className="relative w-full h-[320px] sm:h-[360px] md:h-[400px] overflow-hidden shadow-xl bg-spirit-950 mb-6">
+        <img
+          src="https://images.unsplash.com/photo-1507692049790-de58290a4334?auto=format&fit=crop&w=1600&q=80"
+          alt=""
+          className="absolute inset-0 w-full h-full object-cover opacity-70"
+        />
+        <div className="absolute inset-0 bg-gradient-to-r from-spirit-950/95 via-spirit-950/70 to-spirit-950/20" />
+
+        <div className="relative z-10 h-full max-w-7xl mx-auto flex flex-col justify-center px-6 sm:px-10 md:px-14 lg:px-8">
+          <div className="inline-flex items-center gap-2 w-fit px-3 py-1 rounded-full bg-white/10 backdrop-blur-sm border border-white/20 text-[11px] sm:text-xs font-medium text-white/90 mb-3">
+            <Sparkles className="w-3 h-3 text-accent-300" />
+            <span>Sacred Insights &amp; Prophetic Healing</span>
           </div>
 
-          <h1 className="text-3xl sm:text-4xl md:text-5xl font-serif font-bold text-spirit-900 tracking-tight">
-            Your Gateway to Spiritual Wisdom
+          <h1 className="text-2xl sm:text-3xl md:text-4xl font-serif font-bold text-white leading-tight mb-3 drop-shadow-xl">
+            Spiritual Insights &amp; Sacred Wisdom
           </h1>
 
-          <p className="text-slate-600 text-sm sm:text-base max-w-2xl mx-auto mt-3 font-light leading-relaxed">
-            Illuminating Stories, Authentic Duas & Prophetic Guidance from Across the Ummah
+          <p className="text-slate-200 text-xs sm:text-sm font-light leading-relaxed mb-6 max-w-md">
+            Explore authentic Islamic guidance on aura cleansing, spiritual protection, and Sadaqah Jariyah
           </p>
 
-          {/* Translation Toggle Button */}
-          <div className="mt-4 flex justify-center">
-            <button 
-                onClick={handleLanguageToggle}
-                className="flex items-center gap-2 bg-white px-4 py-1.5 rounded-full shadow-xs border border-spirit-200 hover:bg-spirit-50 transition-colors text-xs font-semibold text-spirit-800"
+          <form onSubmit={handleSearchSubmit} className="w-full max-w-xs sm:max-w-sm flex bg-white rounded-full shadow-lg overflow-hidden">
+            <input
+              type="text"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Search..."
+              className="flex-1 pl-5 pr-2 py-3 text-sm text-slate-700 outline-none min-w-0"
+            />
+            <button
+              type="submit"
+              className="px-4 flex items-center justify-center text-spirit-700 hover:text-spirit-900 transition-colors shrink-0"
+              title="Search"
             >
-                <Globe className="w-3.5 h-3.5 text-spirit-600" />
-                <span>{currentLang === 'en' ? 'Translate to Urdu' : 'Switch to English'}</span>
+              <Search className="w-4 h-4" />
             </button>
+          </form>
+        </div>
+      </div>
+
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+
+        {/* --- Category Filter Pills: plain row below the hero --- */}
+        <div className="flex items-center justify-between gap-4 mb-10">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
+            {categoriesList.map((cat) => {
+              const isActive = (!categoryFilter && cat.id === 'all') || (categoryFilter?.toLowerCase() === cat.id.toLowerCase());
+              return (
+                <button
+                  key={cat.id}
+                  onClick={() => handleCategoryClick(cat.id)}
+                  className={`px-4 py-2 rounded-full text-xs sm:text-sm font-medium transition-all whitespace-nowrap shrink-0 ${
+                    isActive
+                      ? 'bg-spirit-900 text-white font-bold shadow-sm'
+                      : 'bg-white text-slate-700 hover:bg-spirit-50 hover:text-spirit-900 border border-slate-200/80'
+                  }`}
+                >
+                  {cat.name}
+                </button>
+              );
+            })}
           </div>
+
+          <button
+            onClick={handleLanguageToggle}
+            className="hidden sm:flex items-center gap-1.5 text-slate-500 hover:text-spirit-900 transition-colors text-xs font-semibold shrink-0"
+          >
+            <Globe className="w-3.5 h-3.5" />
+            <span>{currentLang === 'en' ? 'Translate to Urdu' : 'Switch to English'}</span>
+          </button>
         </div>
 
         {/* Active Filter Pill */}
@@ -359,219 +578,293 @@ const Blog: React.FC = () => {
         )}
 
         {loading ? (
-             <div className="py-12 animate-pulse space-y-8">
-                {/* 3 Featured Cards Skeleton */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
-                  {[0, 1, 2].map(i => (
-                    <div key={i} className="h-[480px] bg-slate-200 rounded-[28px] relative overflow-hidden p-4 flex flex-col justify-end">
-                      <div className="bg-white/80 rounded-2xl p-5 space-y-3">
-                        <div className="h-4 w-24 bg-slate-300 rounded-full"></div>
-                        <div className="h-6 w-full bg-slate-300 rounded"></div>
-                        <div className="h-3 w-3/4 bg-slate-300 rounded"></div>
-                      </div>
-                    </div>
-                  ))}
+             <div className="py-12 animate-pulse">
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 lg:gap-10">
+                  <div className="lg:col-span-2 h-[220px] bg-slate-200 rounded-3xl" />
+                  <div className="h-[220px] bg-slate-200 rounded-3xl" />
                 </div>
              </div>
+        ) : sections.length > 0 && !categoryFilter && !searchFilter ? (
+          <BlogSectionsRenderer sections={sections} allPosts={allPagePosts} />
+        ) : gridPosts.length === 0 && !mainFeatured ? (
+          <div className="text-center py-20 bg-white rounded-3xl shadow-sm mb-12 border border-spirit-100">
+            <div className="text-5xl mb-4">🔍</div>
+            <h3 className="text-xl font-bold font-serif text-spirit-900 mb-2">No articles found</h3>
+            <p className="text-slate-500 italic mb-6 text-sm">Try choosing another category or clearing your search.</p>
+            <button
+              onClick={clearFilters}
+              className="bg-spirit-900 text-white px-6 py-2.5 rounded-xl font-medium text-sm hover:bg-spirit-800 transition-colors"
+            >
+              View All Articles
+            </button>
+          </div>
         ) : (
             <>
-              {/* --- 3 Featured Cards Grid (Matching the Reference Image Layout) --- */}
-              {featuredPosts.length > 0 && (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8 mb-10">
-                  {featuredPosts.map((post, idx) => {
-                    const commentsCount = 14 + (idx * 9);
-                    const viewsCount = `${(1.2 + (idx * 0.6)).toFixed(1)}k`;
-                    const readTime = `${4 + (idx % 3)} mins read`;
-
-                    return (
-                      <div 
-                        key={post.id || idx}
-                        className="relative rounded-[28px] overflow-hidden group shadow-md hover:shadow-2xl transition-all duration-500 h-[470px] sm:h-[490px] flex flex-col justify-end bg-spirit-900"
-                      >
-                        {/* Background Image */}
-                        <img 
-                          src={post.imageUrl || "https://images.unsplash.com/photo-1542838132-92c53300491e"} 
-                          alt={post.title}
-                          className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
-                        />
-                        
-                        {/* Gradient Shadow Overlay */}
-                        <div className="absolute inset-0 bg-gradient-to-t from-spirit-950/80 via-spirit-900/25 to-transparent pointer-events-none" />
-
-                        {/* Floating Frosted Glass Overlapping Card (Exact Style of Reference) */}
-                        <div className="relative z-10 m-3 sm:m-4 bg-white/92 backdrop-blur-md rounded-2xl sm:rounded-[22px] p-5 sm:p-6 border border-white/80 shadow-[0_10px_30px_rgba(0,0,0,0.12)] transition-all duration-300 group-hover:bg-white/98">
-                          
-                          {/* Top Meta Line: Category pill + Date + Read Time + Bookmark */}
-                          <div className="flex items-center justify-between gap-2 text-xs text-slate-500 mb-2.5">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-spirit-50 text-spirit-800 border border-spirit-200">
-                                {post.category || 'Wisdom'}
-                              </span>
-                              <span className="text-slate-300">•</span>
-                              <span className="text-slate-500 text-xs font-light">{post.date || 'July 2024'}</span>
-                              <span className="text-slate-300 hidden sm:inline">•</span>
-                              <span className="text-slate-500 text-xs font-light hidden sm:inline">{readTime}</span>
-                            </div>
-
-                            <button 
-                              onClick={(e) => toggleBookmark(e, post.id)}
-                              className="p-1 text-slate-400 hover:text-spirit-700 transition-colors"
-                              title="Bookmark story"
-                            >
-                              <Bookmark 
-                                className={`w-4 h-4 transition-transform hover:scale-110 ${
-                                  savedBookmarks.includes(post.id) ? 'fill-spirit-700 text-spirit-700' : ''
-                                }`} 
-                              />
-                            </button>
-                          </div>
-
-                          {/* Title */}
-                          <Link to={`/blog/${post.id}`} className="block">
-                            <h3 className="font-serif font-bold text-spirit-900 text-lg sm:text-xl line-clamp-2 leading-snug group-hover:text-spirit-700 transition-colors">
-                              {post.title}
-                            </h3>
-                          </Link>
-
-                          {/* Excerpt */}
-                          <p className="text-slate-600 text-xs sm:text-sm line-clamp-2 font-light leading-relaxed mt-2 mb-4">
-                            {post.excerpt}
-                          </p>
-
-                          {/* Bottom Row: Comments, Views, and Circular Arrow Button */}
-                          <div className="flex items-center justify-between pt-3 border-t border-slate-100">
-                            <div className="flex items-center gap-4 text-xs text-slate-500">
-                              <span className="flex items-center gap-1.5" title={`${commentsCount} comments`}>
-                                <MessageSquare className="w-3.5 h-3.5 text-slate-400" />
-                                <span>{commentsCount}</span>
-                              </span>
-                              <span className="flex items-center gap-1.5" title={`${viewsCount} views`}>
-                                <Eye className="w-3.5 h-3.5 text-slate-400" />
-                                <span>{viewsCount}</span>
-                              </span>
-                            </div>
-
-                            <Link 
-                              to={`/blog/${post.id}`}
-                              className="w-9 h-9 rounded-full bg-spirit-900 text-white flex items-center justify-center shadow-md group-hover:bg-accent-600 group-hover:scale-105 transition-all"
-                              title="Read article"
-                            >
-                              <ArrowUpRight className="w-4 h-4" />
-                            </Link>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+              {/* Spotlight Article: always the latest published post — stays
+                  here automatically until a newer post is published, since
+                  posts are fetched ordered by created_at desc and this is
+                  simply the first one. Full-width row (95%) above the
+                  grid/sidebar so the sidebar no longer sits beside it. */}
+              {mainFeatured && (
+                <Link
+                  to={`/blog/${mainFeatured.id}`}
+                  className="group w-[95%] mx-auto bg-white rounded-3xl border border-spirit-100 shadow-sm hover:shadow-xl transition-all duration-300 overflow-hidden flex flex-col sm:flex-row relative mb-10"
+                >
+                  <div className="sm:w-2/5 h-52 sm:h-auto shrink-0 overflow-hidden relative">
+                    <img
+                      src={mainFeatured.imageUrl || "https://images.unsplash.com/photo-1542838132-92c53300491e"}
+                      alt={mainFeatured.title}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
+                    />
+                    <span className="absolute top-3 left-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-spirit-950/90 text-white shadow-md backdrop-blur-sm">
+                      <Sparkles className="w-3 h-3 text-accent-300" />
+                      Spotlight
+                    </span>
+                  </div>
+                  <div className="flex-1 p-6 sm:p-8 flex flex-col justify-center">
+                    <span className="inline-block w-fit px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-spirit-50 text-spirit-700 border border-spirit-100 mb-3">
+                      {mainFeatured.category || 'Wisdom'}
+                    </span>
+                    <h2 className="text-lg sm:text-xl md:text-2xl font-serif font-bold text-spirit-900 leading-snug mb-4 line-clamp-3 group-hover:text-spirit-700 transition-colors">
+                      {mainFeatured.title}
+                    </h2>
+                    <span className="inline-flex items-center gap-2 w-fit bg-accent-600 group-hover:bg-accent-700 text-white font-bold px-5 py-2.5 rounded-full text-xs sm:text-sm transition-colors">
+                      Read Article
+                      <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                    </span>
+                  </div>
+                </Link>
               )}
 
-              {/* --- Horizontal Category Pills Bar (Matching Reference Image) --- */}
-              <div className="mb-12">
-                <div className="bg-white/80 backdrop-blur-md rounded-2xl p-2 sm:p-2.5 border border-spirit-100 shadow-sm">
-                  <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 px-1">
-                    {categoriesList.map((cat) => {
-                      const isActive = (!categoryFilter && cat.id === 'all') || (categoryFilter?.toLowerCase() === cat.id.toLowerCase());
-                      return (
-                        <button
-                          key={cat.id}
-                          onClick={() => handleCategoryClick(cat.id)}
-                          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all whitespace-nowrap shrink-0 ${
-                            isActive
-                              ? 'bg-spirit-900 text-white shadow-sm border border-spirit-900 font-bold'
-                              : 'bg-white text-slate-700 hover:bg-spirit-50 hover:text-spirit-900 border border-slate-200/80 shadow-2xs'
-                          }`}
-                        >
-                          <span>{cat.name}</span>
-                          <span className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${
-                            isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
-                          }`}>
-                            {cat.count}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-
-              {/* --- Main Feed / Additional Articles Grid --- */}
-              <div>
-                {sections.length > 0 && !categoryFilter && !searchFilter ? (
-                  <BlogSectionsRenderer sections={sections} allPosts={allPagePosts} />
-                ) : (
-                  <>
-                    {gridPosts.length === 0 && featuredPosts.length === 0 && (
-                      <div className="text-center py-20 bg-white rounded-3xl shadow-sm mb-12 border border-spirit-100">
-                        <div className="text-5xl mb-4">🔍</div>
-                        <h3 className="text-xl font-bold font-serif text-spirit-900 mb-2">No articles found</h3>
-                        <p className="text-slate-500 italic mb-6 text-sm">Try choosing another category or clearing your search.</p>
-                        <button 
-                          onClick={clearFilters} 
-                          className="bg-spirit-900 text-white px-6 py-2.5 rounded-xl font-medium text-sm hover:bg-spirit-800 transition-colors"
-                        >
-                          View All Articles
-                        </button>
+              {/* --- Unified 2-Column Layout: [Grid + Pagination] (left) / [Sidebar widgets] (right), the sidebar running continuously beside the grid --- */}
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 lg:gap-10">
+                <div className="lg:col-span-2 space-y-10">
+                  {/* Article Grid */}
+                  {gridPosts.length > 0 && (
+                    <div>
+                      <div className="flex items-center justify-between mb-5">
+                        <h2 className="text-xl font-serif font-bold text-spirit-900">
+                          {categoryFilter ? `${categoryFilter} Articles` : 'More Sacred Insights'}
+                        </h2>
+                        <span className="text-xs text-slate-500 font-medium">
+                          {gridPosts.length} {gridPosts.length === 1 ? 'article' : 'articles'}
+                        </span>
                       </div>
-                    )}
 
-                    {gridPosts.length > 0 && (
-                      <div>
-                        <div className="flex items-center justify-between mb-6">
-                          <h2 className="text-2xl font-serif font-bold text-spirit-900">
-                            {categoryFilter ? `${categoryFilter} Articles` : 'More Sacred Insights'}
-                          </h2>
-                          <span className="text-xs text-slate-500 font-medium">
-                            Showing {gridPosts.length} {gridPosts.length === 1 ? 'article' : 'articles'}
-                          </span>
-                        </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
+                        {paginatedGridPosts.map((post) => (
+                          <Link
+                            to={`/blog/${post.id}`}
+                            key={post.id}
+                            className="group bg-white rounded-2xl border border-spirit-100 shadow-sm hover:shadow-lg transition-all duration-300 overflow-hidden flex flex-col"
+                          >
+                            <div className="h-36 sm:h-40 overflow-hidden">
+                              <img
+                                src={post.imageUrl || "https://images.unsplash.com/photo-1542838132-92c53300491e"}
+                                alt={post.title}
+                                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110"
+                              />
+                            </div>
+                            <div className="p-4 sm:p-5 flex flex-col flex-grow">
+                              <span className="inline-block w-fit text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-spirit-50 text-spirit-700 mb-2.5">
+                                {post.category || "Wisdom"}
+                              </span>
+                              <h3 className="font-serif font-bold text-sm sm:text-base text-spirit-900 mb-2 line-clamp-2 leading-snug group-hover:text-spirit-700 transition-colors">
+                                {post.title}
+                              </h3>
+                              <p className="text-slate-500 text-xs line-clamp-2 mb-3 flex-grow font-light leading-relaxed">
+                                {post.excerpt}
+                              </p>
+                              <span className="inline-flex items-center gap-1.5 text-accent-600 font-bold text-xs group-hover:gap-2.5 transition-all mt-auto">
+                                Read Article
+                                <ArrowRight className="w-3.5 h-3.5" />
+                              </span>
+                            </div>
+                          </Link>
+                        ))}
+                        {/* Invisible placeholder cells: mirror the real
+                            card's classes/line count exactly (not just a
+                            min-height guess) so every row — including an
+                            all-placeholder row on a partial last page —
+                            renders at the same height as a real row. Keeps
+                            the grid at a constant row count across every
+                            page so the pagination bar below never jumps up
+                            or down. */}
+                        {Array.from({ length: Math.max(0, POSTS_PER_PAGE - paginatedGridPosts.length) }).map((_, i) => (
+                          <div
+                            key={`placeholder-${i}`}
+                            aria-hidden="true"
+                            className="invisible bg-white rounded-2xl border border-transparent overflow-hidden flex flex-col"
+                          >
+                            <div className="h-36 sm:h-40" />
+                            <div className="p-4 sm:p-5 flex flex-col flex-grow">
+                              <span className="inline-block w-fit text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full mb-2.5">
+                                &nbsp;
+                              </span>
+                              <h3 className="font-serif font-bold text-sm sm:text-base mb-2 leading-snug">
+                                &nbsp;<br />&nbsp;
+                              </h3>
+                              <p className="text-xs mb-3 flex-grow font-light leading-relaxed">
+                                &nbsp;<br />&nbsp;
+                              </p>
+                              <span className="inline-flex items-center gap-1.5 font-bold text-xs mt-auto">
+                                &nbsp;
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
 
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-                          {gridPosts.map((post) => (
-                            <Link
-                              to={`/blog/${post.id}`}
-                              key={post.id}
-                              className="bg-white rounded-3xl border border-spirit-100 shadow-sm hover:shadow-xl transition-all duration-300 overflow-hidden flex flex-col h-[460px] group"
+                      {/* Pagination */}
+                      {totalPages > 1 && (
+                        <div className="flex items-center justify-center gap-4 mt-8 text-sm">
+                          <button
+                            onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                            disabled={currentPage === 1}
+                            className="flex items-center gap-1 text-slate-600 hover:text-spirit-900 font-bold disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                          >
+                            <ChevronLeft className="w-4 h-4" />
+                            Back
+                          </button>
+                          {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
+                            <button
+                              key={pageNum}
+                              onClick={() => setCurrentPage(pageNum)}
+                              className={
+                                pageNum === currentPage
+                                  ? 'w-8 h-8 rounded-full bg-accent-600 text-white font-bold flex items-center justify-center shrink-0'
+                                  : 'text-slate-600 hover:text-spirit-900 font-medium transition-colors'
+                              }
                             >
-                              <div className="h-56 relative overflow-hidden">
-                                <img
-                                  src={post.imageUrl || "https://images.unsplash.com/photo-1542838132-92c53300491e"}
-                                  alt={post.title}
-                                  className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110"
-                                />
-                                <span className="absolute top-4 right-4 bg-white/95 backdrop-blur-sm px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider text-spirit-800 shadow-sm border border-spirit-100">
-                                  {post.category || "Wisdom"}
-                                </span>
-                              </div>
-                              <div className="p-6 flex flex-col flex-grow">
-                                <div className="text-xs text-slate-400 mb-2 flex items-center gap-2">
-                                  <span>{post.author || 'Spiritual Counselor'}</span>
-                                  <span>•</span>
-                                  <span>{post.date || 'Recent'}</span>
-                                </div>
-                                <h3 className="font-serif font-bold text-lg text-spirit-900 mb-3 line-clamp-2 leading-tight group-hover:text-spirit-700 transition-colors">
-                                  {post.title}
-                                </h3>
-                                <p className="text-slate-500 text-xs sm:text-sm line-clamp-3 mb-4 flex-grow font-light leading-relaxed">
-                                  {post.excerpt}
-                                </p>
-                                <div className="w-full bg-spirit-50 text-spirit-900 font-bold py-2.5 rounded-xl group-hover:bg-spirit-900 group-hover:text-white transition-colors flex items-center justify-center gap-2 text-xs sm:text-sm mt-auto">
-                                  <Book size={15} /> 
-                                  <span>Read Article</span>
-                                  <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-                                </div>
-                              </div>
-                            </Link>
+                              {pageNum}
+                            </button>
                           ))}
+                          <button
+                            onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                            disabled={currentPage === totalPages}
+                            className="flex items-center gap-1 text-slate-600 hover:text-spirit-900 font-bold disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                          >
+                            Next
+                            <ChevronRight className="w-4 h-4" />
+                          </button>
                         </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Sidebar — runs continuously beside the featured article + grid above */}
+                <aside className="lg:col-span-1 space-y-4">
+                  <div className="bg-spirit-900 rounded-2xl p-4 sm:p-5 flex flex-col items-center text-center shadow-sm">
+                    <div className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center mb-2.5 shrink-0">
+                      <HandHeart className="w-5 h-5 text-accent-300" />
+                    </div>
+                    <h3 className="text-xs sm:text-sm font-serif font-bold text-white mb-1.5 leading-snug">
+                      Unsure What's Blocking Your Peace?
+                    </h3>
+                    <p className="text-slate-300 text-[11px] leading-relaxed mb-3">
+                      Request a personalized reading from our spiritual counselors and find clarity today.
+                    </p>
+                    <Link
+                      to="/contact"
+                      className="w-full bg-accent-600 hover:bg-accent-700 text-white font-bold py-2 rounded-full transition-colors text-[11px]"
+                    >
+                      Get Expert Guidance
+                    </Link>
+                  </div>
+
+                  <div className="bg-white rounded-2xl border border-spirit-100 shadow-sm overflow-hidden">
+                    <div className="h-24 overflow-hidden">
+                      <img
+                        src="https://images.unsplash.com/photo-1609599006353-e629aaabfeae?auto=format&fit=crop&w=600&q=80"
+                        alt="Sponsor a Sacred Quran Preservation Box"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="p-3.5">
+                      <h3 className="font-serif font-bold text-spirit-900 text-xs mb-1 leading-snug">
+                        Sponsor a Sacred Quran Preservation Box
+                      </h3>
+                      <p className="text-slate-500 text-[11px] leading-relaxed mb-2.5">
+                        A lasting Sadaqah Jariyah that keeps the Quran preserved for generations.
+                      </p>
+                      <Link
+                        to="/contact"
+                        className="inline-flex items-center gap-1.5 text-accent-600 font-bold text-[11px] hover:gap-2.5 transition-all"
+                      >
+                        Learn More
+                        <ArrowRight className="w-3 h-3" />
+                      </Link>
+                    </div>
+                  </div>
+
+                  {sidebarPosts.length > 0 && (
+                    <div className="bg-white rounded-2xl border border-spirit-100 shadow-sm p-4">
+                      <div className="flex items-center gap-2 mb-3">
+                        <TrendingUp className="w-3.5 h-3.5 text-accent-600" />
+                        <h3 className="font-serif font-bold text-spirit-900 text-xs">Popular Articles</h3>
                       </div>
-                    )}
-                  </>
-                )}
+                      <div className="space-y-3">
+                        {sidebarPosts.map((post, idx) => (
+                          <Link
+                            to={`/blog/${post.id}`}
+                            key={post.id}
+                            className="flex items-start gap-2.5 group"
+                          >
+                            <span className="shrink-0 w-5 h-5 rounded-full bg-spirit-50 text-spirit-800 font-bold text-[10px] flex items-center justify-center mt-0.5">
+                              {idx + 1}
+                            </span>
+                            <div className="min-w-0">
+                              <h4 className="text-[11px] font-bold text-spirit-900 leading-snug line-clamp-2 group-hover:text-accent-600 transition-colors">
+                                {post.title}
+                              </h4>
+                              <span className="text-[10px] text-slate-400">{post.date || 'Recent'}</span>
+                            </div>
+                          </Link>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </aside>
               </div>
             </>
         )}
       </div>
+
+      {/* --- Mid-Page CTA Banner: full width (edge-to-edge), centered text + buttons --- */}
+      {showArticleContent && (
+        <div className="relative w-full bg-spirit-900 overflow-hidden shadow-xl mt-16 py-10 sm:py-14 px-6">
+          <div className="absolute inset-3 sm:inset-4 border border-white/15 rounded-2xl pointer-events-none" />
+          <div className="relative z-10 text-center max-w-xl mx-auto">
+            <h3 className="text-xl sm:text-2xl md:text-3xl font-serif font-bold text-white mb-2">
+              Need a Personalized Spiritual Solution?
+            </h3>
+            <p className="text-slate-300 text-sm sm:text-base font-light mb-7">
+              Request a Custom Taweez or Let Our Experts Choose for You
+            </p>
+            <div className="flex items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => setIsSpiritualRequestModalOpen(true)}
+                className="bg-accent-600 hover:bg-accent-700 text-white font-bold px-6 sm:px-7 py-3 rounded-full text-xs sm:text-sm transition-colors shadow-md cursor-pointer"
+              >
+                Request Now
+              </button>
+              <Link
+                to="/blog?category=Spiritual%20Solutions"
+                className="border border-white/40 text-white font-bold px-6 sm:px-7 py-3 rounded-full text-xs sm:text-sm hover:bg-white/10 transition-colors"
+              >
+                Read Article
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <SpiritualRequestModal
+        isOpen={isSpiritualRequestModalOpen}
+        onClose={() => setIsSpiritualRequestModalOpen(false)}
+      />
 
       {/* Dynamic Sections from Elementor Builder */}
       {pageSections.map((sec) => (

@@ -53,7 +53,19 @@ import {
   ListFilter,
   ListChecks,
   Sliders,
-  Maximize2
+  Maximize2,
+  BookOpen,
+  Briefcase,
+  Award,
+  Lock,
+  Brain,
+  ShieldAlert,
+  Plane,
+  HeartHandshake,
+  Wind,
+  Home,
+  Sun,
+  Eraser
 } from 'lucide-react';
 import { 
   QuranRehalIcon,
@@ -62,6 +74,8 @@ import {
   HadithBookIcon
 } from '../IslamicQuickActionBar';
 import { OurHappyClients } from '../OurHappyClients';
+import DynamicPageArticles from '../DynamicPageArticles';
+import BlogPostsWidget from '../BlogPostsWidget';
 
 interface ElementorRendererProps {
   blocks: ElementorBlock[];
@@ -88,7 +102,22 @@ const ICON_MAP: Record<string, React.FC<any>> = {
   Compass,
   Shield,
   CheckCircle,
-  Star
+  CheckCircle2,
+  Star,
+  BookOpen,
+  Briefcase,
+  Award,
+  Lock,
+  Brain,
+  ShieldAlert,
+  Plane,
+  Phone,
+  MapPin,
+  HeartHandshake,
+  Wind,
+  Home,
+  Sun,
+  Eraser
 };
 
 const ElementorImageWidget: React.FC<{
@@ -470,7 +499,7 @@ export const ElementorRenderer: React.FC<ElementorRendererProps> = ({
           {/* 7c. Icon */}
           {block.type === 'icon' && (
             <div className={`flex items-center justify-${styles.align === 'left' ? 'start' : styles.align === 'right' ? 'end' : 'center'} my-3`}>
-              <div 
+              <div
                 className={`p-4 rounded-2xl flex items-center justify-center transition shadow-sm ${
                   styles.bgColor ? '' : 'bg-pink-50'
                 }`}
@@ -479,11 +508,16 @@ export const ElementorRenderer: React.FC<ElementorRendererProps> = ({
                   backgroundColor: styles.bgColor
                 }}
               >
-                <Star className={`${
-                  data.iconSize === 'sm' ? 'w-6 h-6' :
-                  data.iconSize === 'md' ? 'w-8 h-8' :
-                  data.iconSize === 'xl' ? 'w-14 h-14' : 'w-10 h-10'
-                }`} />
+                {(() => {
+                  const SymbolIcon = ICON_MAP[data.iconSymbol as string] || Star;
+                  return (
+                    <SymbolIcon className={`${
+                      data.iconSize === 'sm' ? 'w-6 h-6' :
+                      data.iconSize === 'md' ? 'w-8 h-8' :
+                      data.iconSize === 'xl' ? 'w-14 h-14' : 'w-10 h-10'
+                    }`} />
+                  );
+                })()}
               </div>
             </div>
           )}
@@ -508,9 +542,9 @@ export const ElementorRenderer: React.FC<ElementorRendererProps> = ({
 
           {/* Islamic Services Overlapping Quick Bar */}
           {block.type === 'islamic_services_bar' && (
-            <div className="w-full bg-[#073630]/95 backdrop-blur-md border border-emerald-400/30 rounded-2xl shadow-2xl p-2.5 sm:p-3 md:py-3.5 md:px-6 text-white transition-all">
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3 lg:gap-0 lg:divide-x lg:divide-emerald-500/25">
-                <div className="flex items-center justify-center lg:justify-start gap-3 py-2 px-3 md:px-4 rounded-xl hover:bg-white/10 hover:text-emerald-300 transition-all cursor-pointer">
+            <div className="w-full bg-[#9e164a] border-2 border-white/40 rounded-2xl shadow-[0_20px_50px_rgba(158,22,74,0.45)] p-2.5 sm:p-3 md:p-3.5 text-white transition-all">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5 lg:gap-3.5">
+                <div className="flex items-center justify-center lg:justify-start gap-3 py-3 px-3 md:px-4 rounded-xl bg-white/10 hover:bg-white hover:text-[#9e164a] border border-white/20 transition-all cursor-pointer">
                   <div className="text-white shrink-0">
                     <QuranRehalIcon className="w-6 h-6 sm:w-7 sm:h-7" />
                   </div>
@@ -518,7 +552,7 @@ export const ElementorRenderer: React.FC<ElementorRendererProps> = ({
                     {data.item1Text || 'Read Quran'}
                   </span>
                 </div>
-                <div className="flex items-center justify-center lg:justify-start gap-3 py-2 px-3 md:px-4 rounded-xl hover:bg-white/10 hover:text-emerald-300 transition-all cursor-pointer">
+                <div className="flex items-center justify-center lg:justify-start gap-3 py-3 px-3 md:px-4 rounded-xl bg-white/10 hover:bg-white hover:text-[#9e164a] border border-white/20 transition-all cursor-pointer">
                   <div className="text-white shrink-0">
                     <PrayerMatIcon className="w-6 h-6 sm:w-7 sm:h-7" />
                   </div>
@@ -526,7 +560,7 @@ export const ElementorRenderer: React.FC<ElementorRendererProps> = ({
                     {data.item2Text || 'Learn to Pray'}
                   </span>
                 </div>
-                <div className="flex items-center justify-center lg:justify-start gap-3 py-2 px-3 md:px-4 rounded-xl hover:bg-white/10 hover:text-emerald-300 transition-all cursor-pointer">
+                <div className="flex items-center justify-center lg:justify-start gap-3 py-3 px-3 md:px-4 rounded-xl bg-white/10 hover:bg-white hover:text-[#9e164a] border border-white/20 transition-all cursor-pointer">
                   <div className="text-white shrink-0">
                     <IslamicRosetteIcon className="w-6 h-6 sm:w-7 sm:h-7" />
                   </div>
@@ -534,7 +568,7 @@ export const ElementorRenderer: React.FC<ElementorRendererProps> = ({
                     {data.item3Text || 'Islamic Story'}
                   </span>
                 </div>
-                <div className="flex items-center justify-center lg:justify-start gap-3 py-2 px-3 md:px-4 rounded-xl hover:bg-white/10 hover:text-emerald-300 transition-all cursor-pointer">
+                <div className="flex items-center justify-center lg:justify-start gap-3 py-3 px-3 md:px-4 rounded-xl bg-white/10 hover:bg-white hover:text-[#9e164a] border border-white/20 transition-all cursor-pointer">
                   <div className="text-white shrink-0">
                     <HadithBookIcon className="w-6 h-6 sm:w-7 sm:h-7" />
                   </div>
@@ -554,10 +588,12 @@ export const ElementorRenderer: React.FC<ElementorRendererProps> = ({
           )}
 
           {/* 9. Iconbox */}
-          {block.type === 'iconbox' && (
+          {block.type === 'iconbox' && (() => {
+            const IconboxIcon = ICON_MAP[data.iconName as string] || Sparkles;
+            return (
             <div className="p-6 md:p-8 rounded-2xl border border-slate-100 hover:border-accent-400/50 bg-white transition-all duration-300 hover:shadow-xl text-center group">
               <div className="w-16 h-16 rounded-2xl bg-accent-50 text-accent-600 flex items-center justify-center mx-auto mb-6 group-hover:scale-110 group-hover:bg-accent-600 group-hover:text-white transition-all duration-300 shadow-sm">
-                <Sparkles className="w-8 h-8" />
+                <IconboxIcon className="w-8 h-8" />
               </div>
               <h3 className="text-xl font-serif font-bold text-spirit-900 mb-3 group-hover:text-accent-600 transition-colors">
                 {data.iconTitle || 'Sacred Guidance'}
@@ -575,7 +611,8 @@ export const ElementorRenderer: React.FC<ElementorRendererProps> = ({
                 </a>
               )}
             </div>
-          )}
+            );
+          })()}
 
           {/* 10. Hero */}
           {block.type === 'hero' && (
@@ -1181,6 +1218,23 @@ export const ElementorRenderer: React.FC<ElementorRendererProps> = ({
             />
           )}
 
+          {/* Admin-picked articles for this specific page (Admin > Blog > Feature On These Pages) */}
+          {block.type === 'dynamic_page_articles' && (
+            <DynamicPageArticles pageTarget={data.pageTarget || ''} />
+          )}
+
+          {/* Blog Posts widget — a hand-picked row of articles, or every
+              published article in one category, always live-queried. */}
+          {block.type === 'blog_posts' && (
+            <BlogPostsWidget
+              heading={data.blogPostsHeading}
+              mode={data.blogPostsMode || 'category'}
+              category={data.blogPostCategory || ''}
+              postIds={data.blogPostIds || []}
+              limit={data.blogPostsLimit || 3}
+            />
+          )}
+
           {/* Menu Anchor Widget */}
           {block.type === 'menu_anchor' && (
             <div id={data.anchorName || 'anchor'} className="scroll-mt-24 w-full">
@@ -1276,6 +1330,7 @@ export const ElementorRenderer: React.FC<ElementorRendererProps> = ({
           {/* Multi-Column Container or Inner Section */}
           {(block.type === 'columns' || block.type === 'inner_section') && (
             <div className={`grid gap-6 md:gap-8 ${
+              block.columnsCount === 1 || block.columnLayout === '100' ? 'grid-cols-1' :
               block.columnsCount === 3 ? 'grid-cols-1 md:grid-cols-3' :
               block.columnsCount === 4 ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4' :
               block.columnLayout === '66-33' ? 'grid-cols-1 md:grid-cols-3 [&>*:first-child]:md:col-span-2' :

@@ -2,25 +2,26 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { PageSection } from '../types';
 import { ElementorBuilder } from './elementor/ElementorBuilder';
-import { 
-  Plus, 
-  Pencil, 
-  Trash2, 
-  Copy, 
-  ExternalLink, 
-  Layout, 
-  FileText, 
-  Search, 
-  Sparkles, 
-  Globe, 
-  Eye, 
-  CheckCircle, 
-  Clock, 
+import { MenuDisplayPicker } from './MenuDisplayPicker';
+import {
+  Plus,
+  Pencil,
+  Trash2,
+  Copy,
+  ExternalLink,
+  Layout,
+  FileText,
+  Search,
+  Sparkles,
+  Globe,
+  Eye,
+  CheckCircle,
+  Clock,
   Layers,
   ArrowRight,
   Loader2,
   Sliders,
-  FolderOpen
+  FolderOpen,
 } from 'lucide-react';
 
 interface PageSectionBuilderProps {
@@ -84,10 +85,23 @@ export const PageSectionBuilder: React.FC<PageSectionBuilderProps> = ({ defaultT
           } as PageSection;
         });
 
-        // Merge with preference to Supabase
+        // Merge with preference to Supabase. Supabase is the source of truth, so its
+        // rows go in first; a local-cache entry is only kept if it isn't already
+        // represented there (by id) AND isn't a stale duplicate of one (same page
+        // target/title/content but a different id — this is how old client-generated
+        // ids that never matched the real Supabase row used to show up twice).
         const map = new Map<string, PageSection>();
-        items.forEach(s => map.set(s.id, s));
-        mapped.forEach(s => map.set(s.id, s));
+        const signature = (s: PageSection) => `${(s.pageTarget || '').toLowerCase()}|${s.title}|${JSON.stringify(s.config)}`;
+        const seenSignatures = new Set<string>();
+
+        mapped.forEach(s => {
+          map.set(s.id, s);
+          seenSignatures.add(signature(s));
+        });
+        items.forEach(s => {
+          if (map.has(s.id) || seenSignatures.has(signature(s))) return;
+          map.set(s.id, s);
+        });
         items = Array.from(map.values());
 
         // Update local cache
@@ -107,12 +121,14 @@ export const PageSectionBuilder: React.FC<PageSectionBuilderProps> = ({ defaultT
   };
 
   const handleCreateNewCustomPage = () => {
+    // No pre-filled title/slug — the admin chooses the page's own URL
+    // instead of every new page starting at the same "new-page-demo" link.
     setEditingSection({
       id: '',
-      title: 'New page demo',
-      pageTarget: '/p/new-page-demo',
+      title: '',
+      pageTarget: '',
       isPage: true,
-      slug: 'new-page-demo',
+      slug: '',
       status: 'published',
       config: {
         isElementor: true,
@@ -128,25 +144,32 @@ export const PageSectionBuilder: React.FC<PageSectionBuilderProps> = ({ defaultT
   };
 
   const handleDuplicate = async (section: PageSection) => {
-    const clone: PageSection = {
-      ...section,
-      id: 'sec_' + Math.random().toString(36).substr(2, 9),
-      title: `${section.title} (Copy)`,
-      created_at: new Date().toISOString()
-    };
+    // Fallback id, only used if the Supabase write fails (offline-only save).
+    let newId = 'sec_' + Math.random().toString(36).substr(2, 9);
 
-    // Save to Supabase
+    // Save to Supabase first and use the real server-assigned id, so the local
+    // cache never ends up tracking a different id than Supabase (which was
+    // causing the duplicated section to be listed/rendered twice after a merge).
     try {
-      await supabase.from('posts').insert([{
-        title: clone.title,
+      const { data, error } = await supabase.from('posts').insert([{
+        title: `${section.title} (Copy)`,
         category: '_page_section_',
-        excerpt: clone.pageTarget,
-        content: JSON.stringify(clone.config),
-        status: clone.status || 'published'
-      }]);
+        excerpt: section.pageTarget,
+        content: JSON.stringify(section.config),
+        status: section.status || 'published'
+      }]).select().single();
+      if (error) throw error;
+      if (data?.id) newId = data.id;
     } catch (e) {
       console.warn(e);
     }
+
+    const clone: PageSection = {
+      ...section,
+      id: newId,
+      title: `${section.title} (Copy)`,
+      created_at: new Date().toISOString()
+    };
 
     // Save to localStorage
     const updated = [clone, ...sections];
@@ -176,43 +199,51 @@ export const PageSectionBuilder: React.FC<PageSectionBuilderProps> = ({ defaultT
 
   const handleSaveFromElementor = async (updatedData: Partial<PageSection>) => {
     const isNew = !editingSection || !editingSection.id;
-    const targetId = isNew ? 'sec_' + Math.random().toString(36).substr(2, 9) : editingSection.id;
+    // Fallback id, only used if the Supabase write fails (offline-only save).
+    let targetId = isNew ? 'sec_' + Math.random().toString(36).substr(2, 9) : editingSection!.id;
 
-    const fullSection: PageSection = {
-      id: targetId,
-      title: updatedData.title || 'Untitled Section',
-      pageTarget: updatedData.pageTarget || '/',
+    const config = {
+      ...(editingSection?.config || {}),
+      ...(updatedData.config || {}),
+      isElementor: true,
       isPage: updatedData.isPage || false,
-      slug: updatedData.slug || '',
-      status: updatedData.status || 'published',
-      created_at: editingSection?.created_at || new Date().toISOString(),
-      config: {
-        ...(editingSection?.config || {}),
-        ...(updatedData.config || {}),
-        isElementor: true,
-        isPage: updatedData.isPage || false,
-        slug: updatedData.slug || ''
-      }
+      slug: updatedData.slug || ''
     };
 
     const payload = {
-      title: fullSection.title,
+      title: updatedData.title || 'Untitled Section',
       category: '_page_section_',
-      excerpt: fullSection.pageTarget,
-      content: JSON.stringify(fullSection.config),
-      status: fullSection.status
+      excerpt: updatedData.pageTarget || '/',
+      content: JSON.stringify(config),
+      status: updatedData.status || 'published'
     };
 
-    // 1. Supabase write
+    // 1. Supabase write — capture the real server-assigned id for a new row so the
+    // local cache never ends up tracking a different id than Supabase (which was
+    // causing the same section to be listed/rendered twice after a merge).
     try {
       if (isNew) {
-        await supabase.from('posts').insert([payload]);
+        const { data, error } = await supabase.from('posts').insert([payload]).select().single();
+        if (error) throw error;
+        if (data?.id) targetId = data.id;
       } else {
-        await supabase.from('posts').update(payload).eq('id', targetId);
+        const { error } = await supabase.from('posts').update(payload).eq('id', targetId);
+        if (error) throw error;
       }
     } catch (e) {
       console.warn('Supabase save error:', e);
     }
+
+    const fullSection: PageSection = {
+      id: targetId,
+      title: payload.title,
+      pageTarget: payload.excerpt,
+      isPage: updatedData.isPage || false,
+      slug: updatedData.slug || '',
+      status: payload.status,
+      created_at: editingSection?.created_at || new Date().toISOString(),
+      config
+    };
 
     // 2. Sync localStorage
     let nextSections: PageSection[];
@@ -490,6 +521,10 @@ export const PageSectionBuilder: React.FC<PageSectionBuilderProps> = ({ defaultT
                           >
                             <ExternalLink className="w-3.5 h-3.5" />
                           </a>
+
+                          {sec.isPage && (
+                            <MenuDisplayPicker pageTarget={sec.pageTarget} pageTitle={sec.title} variant="full" />
+                          )}
 
                           <button
                             type="button"

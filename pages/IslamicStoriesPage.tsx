@@ -11,7 +11,7 @@ const IslamicStoriesPage: React.FC = () => {
   const sorted = [...islamicStories].sort((a, b) => a.order - b.order);
 
   return (
-    <div className="bg-white min-h-screen pt-[70px] md:pt-[136px] pb-20 relative overflow-hidden">
+    <div className="bg-white min-h-screen  pb-20 relative overflow-hidden">
       <div className="absolute left-0 top-1/3 w-48 h-96 bg-accent-100/50 rounded-r-full z-0" />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">

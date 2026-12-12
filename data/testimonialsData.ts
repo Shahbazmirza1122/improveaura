@@ -7,9 +7,14 @@ export interface TestimonialItem {
   service: string;
   quote: string;
   rating: number;
-  status: 'active' | 'inactive';
+  status: 'active' | 'inactive' | 'pending';
   createdAt?: string;
 }
+
+// Public route customers use to submit their own testimonial. Kept as a single
+// constant so the admin "copy link" button and the route in App.tsx can never
+// drift apart.
+export const TESTIMONIAL_SHARE_PATH = '/share-feedback';
 
 export const defaultTestimonials: TestimonialItem[] = [
   {

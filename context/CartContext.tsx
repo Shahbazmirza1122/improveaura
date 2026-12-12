@@ -2,15 +2,28 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { Product } from '../data/products';
 
+export interface SelectedColor {
+  name: string;
+  hex: string;
+  image?: string;
+}
+
 export interface CartItem extends Product {
   quantity: number;
+  selectedColor?: SelectedColor;
+  selectedSize?: string;
+  selectedMaterial?: string;
 }
+
+/** Two cart entries for the same product but different color/size/material are separate line items. */
+export const cartItemKey = (item: { id: string; selectedColor?: SelectedColor; selectedSize?: string; selectedMaterial?: string }): string =>
+  `${item.id}__${item.selectedColor?.name ?? ''}__${item.selectedSize ?? ''}__${item.selectedMaterial ?? ''}`;
 
 interface CartContextType {
   cart: CartItem[];
-  addToCart: (product: Product) => void;
-  removeFromCart: (productId: string) => void;
-  updateQuantity: (productId: string, quantity: number) => void;
+  addToCart: (product: Product, variant?: { color?: SelectedColor; size?: string; material?: string; price?: string; sku?: string }) => void;
+  removeFromCart: (itemKey: string) => void;
+  updateQuantity: (itemKey: string, quantity: number) => void;
   clearCart: () => void;
   cartTotal: number;
   cartCount: number;
@@ -28,28 +41,43 @@ export const CartProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     localStorage.setItem('jaadu_cart', JSON.stringify(cart));
   }, [cart]);
 
-  const addToCart = (product: Product) => {
+  const addToCart = (product: Product, variant?: { color?: SelectedColor; size?: string; material?: string; price?: string; sku?: string }) => {
+    const selectedColor = variant?.color;
+    const selectedSize = variant?.size;
+    const selectedMaterial = variant?.material;
+    const key = cartItemKey({ id: product.id, selectedColor, selectedSize, selectedMaterial });
     setCart(prev => {
-      const existing = prev.find(item => item.id === product.id);
+      const existing = prev.find(item => cartItemKey(item) === key);
       if (existing) {
-        return prev.map(item => 
-          item.id === product.id 
-            ? { ...item, quantity: item.quantity + 1 } 
+        return prev.map(item =>
+          cartItemKey(item) === key
+            ? { ...item, quantity: item.quantity + 1 }
             : item
         );
       }
-      return [...prev, { ...product, quantity: 1 }];
+      return [
+        ...prev,
+        {
+          ...product,
+          price: variant?.price ?? product.price,
+          sku: variant?.sku ?? product.sku,
+          quantity: 1,
+          selectedColor,
+          selectedSize,
+          selectedMaterial,
+        },
+      ];
     });
   };
 
-  const removeFromCart = (productId: string) => {
-    setCart(prev => prev.filter(item => item.id !== productId));
+  const removeFromCart = (itemKey: string) => {
+    setCart(prev => prev.filter(item => cartItemKey(item) !== itemKey));
   };
 
-  const updateQuantity = (productId: string, quantity: number) => {
+  const updateQuantity = (itemKey: string, quantity: number) => {
     if (quantity < 1) return;
-    setCart(prev => prev.map(item => 
-      item.id === productId ? { ...item, quantity } : item
+    setCart(prev => prev.map(item =>
+      cartItemKey(item) === itemKey ? { ...item, quantity } : item
     ));
   };
 

@@ -27,7 +27,7 @@ const IslamicStoryDetailPage: React.FC = () => {
 
   if (!story) {
     return (
-      <div className="bg-white min-h-screen pt-[70px] md:pt-[136px] pb-20 flex items-center justify-center text-center px-4">
+      <div className="bg-white min-h-screen  pb-20 flex items-center justify-center text-center px-4">
         <div>
           <h1 className="text-2xl font-serif font-bold text-spirit-900 mb-3">Story not found</h1>
           <p className="text-slate-500 mb-6">This story may have been moved or no longer exists.</p>
@@ -55,7 +55,7 @@ const IslamicStoryDetailPage: React.FC = () => {
   };
 
   return (
-    <div className="bg-white min-h-screen pt-[70px] md:pt-[136px] pb-20 relative overflow-hidden">
+    <div className="bg-white min-h-screen  pb-20 relative overflow-hidden">
       {/* Hero */}
       <div className="relative h-64 md:h-80 w-full bg-spirit-900 overflow-hidden">
         <img

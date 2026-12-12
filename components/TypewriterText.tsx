@@ -12,30 +12,19 @@ export const TypewriterText: React.FC<TypewriterTextProps> = ({ text, infinite =
   
   useEffect(() => {
     let currentLength = 0;
-    let isDeleting = false;
     let timeoutId: any;
 
     const tick = () => {
-      if (!isDeleting) {
-        if (currentLength < text.length) {
-          currentLength++;
-          setDisplayText(text.slice(0, currentLength));
+      if (currentLength < text.length) {
+        currentLength++;
+        setDisplayText(text.slice(0, currentLength));
+        timeoutId = setTimeout(tick, speed);
+      } else if (infinite) {
+        timeoutId = setTimeout(() => {
+          currentLength = 0;
+          setDisplayText('');
           timeoutId = setTimeout(tick, speed);
-        } else if (infinite) {
-          timeoutId = setTimeout(() => {
-            isDeleting = true;
-            tick();
-          }, 4000); // pause at the end before deleting
-        }
-      } else {
-        if (currentLength > 0) {
-          currentLength--;
-          setDisplayText(text.slice(0, currentLength));
-          timeoutId = setTimeout(tick, speed / 2); // delete faster
-        } else {
-          isDeleting = false;
-          timeoutId = setTimeout(tick, 500); // pause before re-typing
-        }
+        }, 4000); // pause at the end before restarting
       }
     };
 

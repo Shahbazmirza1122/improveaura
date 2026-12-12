@@ -11,12 +11,28 @@ const DynamicSection: React.FC<DynamicSectionProps> = ({ section }) => {
 
   // If this section was created with the Elementor visual builder
   if (config.elements && config.elements.length > 0) {
+    // Deduplicate any accidental duplicate consecutive buttons (same text & link)
+    const sanitizedElements = config.elements.filter((el: any, idx: number, arr: any[]) => {
+      if (el.type === 'button') {
+        const prev = arr[idx - 1];
+        if (
+          prev &&
+          prev.type === 'button' &&
+          (prev.data?.buttonText || '').trim() === (el.data?.buttonText || '').trim() &&
+          (prev.data?.buttonLink || '').trim() === (el.data?.buttonLink || '').trim()
+        ) {
+          return false;
+        }
+      }
+      return true;
+    });
+
     return (
       <section 
         className="w-full overflow-hidden" 
         id={`section-${section.id}`}
       >
-        <ElementorRenderer blocks={config.elements} />
+        <ElementorRenderer blocks={sanitizedElements} />
       </section>
     );
   }

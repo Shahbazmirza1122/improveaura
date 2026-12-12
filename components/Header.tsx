@@ -1,61 +1,146 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { 
-  Menu, X, Sun, ShoppingCart, User as UserIcon, LogOut, Package, 
-  ChevronDown, ArrowDown, ArrowUp, Sparkles, Moon, BookOpen, 
-  Compass, Shield, Flame, Heart, Lock, Key, Crosshair, Star, 
-  CheckCircle, ArrowRight, Layers
+import {
+  Menu, X, ShoppingCart, User as UserIcon, LogOut, Package,
+  ChevronDown, ChevronRight, ArrowRight, ArrowUpRight, Sparkles, Moon, Compass, Star,
+  LayoutGrid, AppWindow, Ruler, Wand2, Scissors, ScrollText,
+  Megaphone, Code2, Image as ImageIcon, SlidersHorizontal,
+  MousePointerClick, Feather, Gem, Landmark, Leaf,
+  HeartPulse, HeartHandshake, TrendingUp, ShieldCheck,
+  Mail, MessageCircle, Wrench, FileText, ShoppingBag,
+  Pill, HandHeart, Crown, Plane, Brain, Gift, BookOpen, Heart,
+  Briefcase, Baby, Stethoscope, Wind, Home, Sun, Eraser, type LucideIcon
 } from 'lucide-react';
 import DailyDuaa from './DailyDuaa';
+import AnnouncementBar from './AnnouncementBar';
+import DonationModal from './DonationModal';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
-import { supabase } from '../lib/supabase';
-import { 
-  getStoredServiceCategories, 
-  getStoredServices, 
-  ServiceItem, 
-  ServiceCategoryItem 
-} from '../data/servicesData';
+import {
+  type NavMenuItem,
+  type NavMenuCategory,
+  fetchPublicNavMenu,
+  groupIntoCategories,
+  getNavIcon,
+  hexToRgba,
+  resolveItemHref,
+} from '../lib/navMenuData';
+import MenuSearch from './MenuSearch';
 
-const renderSpiritualIcon = (iconName?: string) => {
-  switch (iconName) {
-    case 'Moon': return <Moon size={18} className="text-spirit-700" />;
-    case 'BookOpen': return <BookOpen size={18} className="text-spirit-700" />;
-    case 'Compass': return <Compass size={18} className="text-spirit-700" />;
-    case 'Shield': return <Shield size={18} className="text-spirit-700" />;
-    case 'Flame': return <Flame size={18} className="text-spirit-700" />;
-    case 'Heart': return <Heart size={18} className="text-spirit-700" />;
-    case 'Lock': return <Lock size={18} className="text-spirit-700" />;
-    case 'Key': return <Key size={18} className="text-spirit-700" />;
-    case 'Crosshair': return <Crosshair size={18} className="text-spirit-700" />;
-    case 'Star': return <Star size={18} className="text-spirit-700" />;
-    case 'Sun': return <Sun size={18} className="text-spirit-700" />;
-    default: return <Sparkles size={18} className="text-spirit-700" />;
-  }
+const WhatsAppIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16, className }) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" width={size} height={size} className={className} aria-hidden="true">
+    <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413" />
+  </svg>
+);
+
+const ALL_TALISMANS_LINK = { label: 'All Talismans', icon: Sparkles, href: '/services' };
+
+const PRODUCTS_GRID = [
+  { label: 'Qurani Taweezat', desc: 'Authentic Hand-Written Taweez & Naqsh', icon: ScrollText, gradient: 'from-purple-500 to-indigo-600', text: 'text-purple-700', href: '/store?category=Qurani%20Taweezat' },
+  { label: 'Hikmat Medicines', desc: 'Traditional Herbal & Unani Remedies', icon: Pill, gradient: 'from-teal-400 to-emerald-600', text: 'text-teal-700', href: '/store?category=Hikmat%20Medicines' },
+  { label: 'Spiritual Rings', desc: 'Energized Aqeeq, Feroza & Taweez Rings', icon: Gem, gradient: 'from-blue-500 to-indigo-600', text: 'text-blue-700', badge: 'Featured', href: '/store?category=Spiritual%20Rings' },
+  { label: 'Irani Products', desc: 'Authentic Stones, Attar & Sacred Gifts', icon: Landmark, gradient: 'from-amber-500 to-orange-500', text: 'text-amber-700', href: '/store?category=Irani%20Products' },
+  { label: 'Dua & Wazaif', desc: 'Daily Spiritual Practices & Supplications', icon: HandHeart, gradient: 'from-green-400 to-emerald-600', text: 'text-green-700', href: '/dua' },
+  { label: 'UK Products', desc: 'Imported Wellness & Specialty Spiritual Items', icon: Plane, gradient: 'from-slate-700 to-slate-900', text: 'text-slate-800', href: '/store?category=UK%20Products' },
+  { label: 'Isme Azam', desc: 'Sacred Names & Guided Recitations', icon: Crown, gradient: 'from-cyan-400 to-sky-500', text: 'text-cyan-700', href: '/ism-e-azam' },
+  { label: 'Chinese Products', desc: 'Traditional Healing Herbs & Health Essentials', icon: Leaf, gradient: 'from-orange-400 to-amber-500', text: 'text-orange-600', href: '/store?category=Chinese%20Products' },
+  { label: 'Muraqba', desc: 'Deep Spiritual Meditation & Focus', icon: Brain, gradient: 'from-sky-400 to-indigo-500', text: 'text-sky-600', badge: 'Guided', href: '/dashboard?tab=muraqba' },
+  { label: 'Spiritual Kits', desc: 'Complete Packages for Peace & Protection', icon: Gift, gradient: 'from-pink-500 to-fuchsia-600', text: 'text-pink-700', href: '/store?category=Spiritual%20Kits' },
+];
+
+// Fallback shown only if the 'contact_links' nav menu section hasn't synced
+// yet / is empty (e.g. table not migrated). Normally these come from
+// fetchPublicNavMenu('contact_links') so admins can edit them like any
+// other menu section.
+const CONTACT_LINKS_FALLBACK = [
+  {
+    title: 'Get In Touch',
+    desc: 'Send us a message and our team will respond within 24 hours',
+    icon: Mail,
+    circleBg: 'bg-[#9e164a]',
+    shadowColor: 'shadow-[0_6px_16px_rgba(158,22,74,0.45)]',
+    titleColor: 'text-[#9e164a]',
+    href: '/contact',
+  },
+  {
+    title: 'Chat With Us',
+    desc: 'Start a live conversation with our support team',
+    icon: MessageCircle,
+    circleBg: 'bg-[#10b981]',
+    shadowColor: 'shadow-[0_6px_16px_rgba(16,185,129,0.45)]',
+    titleColor: 'text-[#10b981]',
+    href: '/contact',
+  },
+  {
+    title: 'Orders & Billing',
+    desc: 'Track your orders, invoices, and payment status',
+    icon: Package,
+    circleBg: 'bg-[#f97316]',
+    shadowColor: 'shadow-[0_6px_16px_rgba(249,115,22,0.45)]',
+    titleColor: 'text-[#f97316]',
+    href: '/orders',
+  },
+  {
+    title: 'Consultation Support',
+    desc: 'Get personal guidance from our spiritual consultation team',
+    icon: Wrench,
+    circleBg: 'bg-[#8b3dff]',
+    shadowColor: 'shadow-[0_6px_16px_rgba(139,61,255,0.45)]',
+    titleColor: 'text-[#8b3dff]',
+    href: '/contact',
+  },
+  {
+    title: 'FAQs & Guides',
+    desc: 'Find answers to common questions and helpful how-to guides',
+    icon: FileText,
+    circleBg: 'bg-[#64748b]',
+    shadowColor: 'shadow-[0_6px_16px_rgba(100,116,139,0.45)]',
+    titleColor: 'text-[#64748b]',
+    href: '/faq',
+  },
+];
+
+const WHATSAPP_BASE = 'https://wa.me';
+const WHATSAPP_MSG = '?text=Assalam%20o%20Alaikum';
+
+const WHATSAPP_LINKS = {
+  spiritualMale: `${WHATSAPP_BASE}/447308702445${WHATSAPP_MSG}`,
+  spiritualFemale: `${WHATSAPP_BASE}/923007654321${WHATSAPP_MSG}`,
+  sales: `${WHATSAPP_BASE}/923009999999${WHATSAPP_MSG}`,
 };
+
+// "Chat With Us" in the Contact Us menu opens the Live Chat widget (see
+// components/ChatBox.tsx, which listens for this event) instead of
+// navigating to a page.
+const isChatWithUs = (title: string) => title?.trim().toLowerCase() === 'chat with us';
+const openLiveChat = () => window.dispatchEvent(new Event('open-live-chat'));
 
 const Header: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
+  const [isDonationModalOpen, setIsDonationModalOpen] = useState(false);
+  const [impactPopupItem, setImpactPopupItem] = useState<NavMenuItem | null>(null);
+  const [talismanCategories, setTalismanCategories] = useState<NavMenuCategory[]>([]);
+  const [servicesGridItems, setServicesGridItems] = useState<NavMenuItem[]>([]);
+  const [auraHealingItems, setAuraHealingItems] = useState<NavMenuItem[]>([]);
+  const [impactItems, setImpactItems] = useState<NavMenuItem[]>([]);
+  const [contactLinkItems, setContactLinkItems] = useState<NavMenuItem[]>([]);
   const [scrolled, setScrolled] = useState(false);
+  const [barHeight, setBarHeight] = useState(0);
+  const [navWrapperHeight, setNavWrapperHeight] = useState(0);
+  const [primaryHeaderHeight, setPrimaryHeaderHeight] = useState(0);
+  const navWrapperRef = useRef<HTMLDivElement>(null);
+  const primaryHeaderRef = useRef<HTMLElement>(null);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [servicesMenuOpen, setServicesMenuOpen] = useState(false);
-  const [serviceCategories, setServiceCategories] = useState<ServiceCategoryItem[]>([]);
-  const [servicesList, setServicesList] = useState<ServiceItem[]>([]);
-  const [activeServicesTab, setActiveServicesTab] = useState<'services' | 'categories'>('services');
+  const [openTalismanCategory, setOpenTalismanCategory] = useState<string | null>(null);
+  const [prayMenuOpen, setPrayMenuOpen] = useState(false);
+  const [productsMenuOpen, setProductsMenuOpen] = useState(false);
+  const [contactMenuOpen, setContactMenuOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
   const { cartCount } = useCart();
   const { user, isAuthenticated, logout } = useAuth();
-  
-  const servicesMenuRef = useRef<HTMLDivElement>(null);
-
-  const scrollServicesMenu = (direction: 'up' | 'down') => {
-    if (servicesMenuRef.current) {
-        const scrollAmount = 250;
-        servicesMenuRef.current.scrollBy({ top: direction === 'down' ? scrollAmount : -scrollAmount, behavior: 'smooth' });
-    }
-  };
 
   useEffect(() => {
     const handleScroll = () => {
@@ -65,91 +150,146 @@ const Header: React.FC = () => {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  const fetchServicesData = async () => {
-    // 1. Fetch Categories
-    try {
-      const { data, error } = await supabase
-        .from('service_categories')
-        .select('*')
-        .order('created_at', { ascending: false });
-      if (!error && data && data.length > 0) {
-        setServiceCategories(data.map((c: any) => ({
-            id: c.id,
-            name: c.name,
-            description: c.description || '',
-            imageUrl: c.image_url || '',
-            relatedProducts: c.related_products || [],
-            relatedArticles: c.related_articles || [],
-            createdAt: c.created_at || new Date().toISOString()
-        })));
-      } else {
-        setServiceCategories(getStoredServiceCategories());
-      }
-    } catch {
-      setServiceCategories(getStoredServiceCategories());
-    }
-
-    // 2. Fetch Services
-    try {
-      const { data, error } = await supabase
-        .from('services')
-        .select('*')
-        .order('created_at', { ascending: false });
-      if (!error && data && data.length > 0) {
-        setServicesList(data.map((s: any) => ({
-          id: s.id,
-          title: s.title,
-          slug: s.slug || '',
-          description: s.description || '',
-          content: s.content || '',
-          category: s.category || '',
-          categoryId: s.category_id || '',
-          icon: s.icon || 'Sparkles',
-          imageUrl: s.image_url || '',
-          price: s.price || 'Free Consultation',
-          duration: s.duration || '24 Hours',
-          features: s.features || [],
-          status: s.status || 'active',
-          createdAt: s.created_at || new Date().toISOString()
-        })));
-      } else {
-        setServicesList(getStoredServices());
-      }
-    } catch {
-      setServicesList(getStoredServices());
-    }
-  };
-
+  // Admin-editable mega-menu content (Spiritual Services categories + grid,
+  // Aura Healing, Our Impact) — falls back to the site's current content if
+  // the table isn't set up yet or is empty.
   useEffect(() => {
-    fetchServicesData();
-
-    const handleSync = () => {
-      fetchServicesData();
-    };
-
-    window.addEventListener('services-updated', handleSync);
-    window.addEventListener('categories-updated', handleSync);
-    window.addEventListener('storage', handleSync);
-
+    let cancelled = false;
+    (async () => {
+      const [categoryItems, gridItems, auraItems, impactItemsData, contactItems] = await Promise.all([
+        fetchPublicNavMenu('spiritual_services_categories'),
+        fetchPublicNavMenu('spiritual_services_grid'),
+        fetchPublicNavMenu('aura_healing'),
+        fetchPublicNavMenu('our_impact'),
+        fetchPublicNavMenu('contact_links'),
+      ]);
+      if (cancelled) return;
+      setTalismanCategories(groupIntoCategories(categoryItems));
+      setServicesGridItems(gridItems);
+      setAuraHealingItems(auraItems);
+      setImpactItems(impactItemsData);
+      setContactLinkItems(contactItems);
+    })();
     return () => {
-      window.removeEventListener('services-updated', handleSync);
-      window.removeEventListener('categories-updated', handleSync);
-      window.removeEventListener('storage', handleSync);
+      cancelled = true;
     };
   }, []);
 
-  const toggleServicesMenu = () => {
-    const newState = !servicesMenuOpen;
-    setServicesMenuOpen(newState);
-    if (newState) {
-      fetchServicesData();
-    }
+  useEffect(() => {
+    document.body.style.paddingTop = `${barHeight + navWrapperHeight}px`;
+    return () => {
+      document.body.style.paddingTop = '0px';
+    };
+  }, [barHeight, navWrapperHeight]);
+
+  // Measure the fixed nav wrapper height dynamically
+  useEffect(() => {
+    if (!navWrapperRef.current) return;
+    const ro = new ResizeObserver(entries => {
+      for (const entry of entries) {
+        setNavWrapperHeight(Math.round(entry.contentRect.height));
+      }
+    });
+    ro.observe(navWrapperRef.current);
+    // Initial measurement
+    setNavWrapperHeight(navWrapperRef.current.getBoundingClientRect().height);
+    return () => ro.disconnect();
+  }, []);
+
+  // Measure just the primary nav bar height (excludes the ticker bar below it)
+  useEffect(() => {
+    if (!primaryHeaderRef.current) return;
+    const ro = new ResizeObserver(entries => {
+      for (const entry of entries) {
+        setPrimaryHeaderHeight(Math.round(entry.contentRect.height));
+      }
+    });
+    ro.observe(primaryHeaderRef.current);
+    setPrimaryHeaderHeight(primaryHeaderRef.current.getBoundingClientRect().height);
+    return () => ro.disconnect();
+  }, []);
+
+  const servicesCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prayCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const productsCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const contactCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const talismanCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const openTalismanFlyout = (categoryId: string) => {
+    if (talismanCloseTimer.current) clearTimeout(talismanCloseTimer.current);
+    talismanCloseTimer.current = null;
+    setOpenTalismanCategory(categoryId);
+  };
+  const scheduleCloseTalismanFlyout = () => {
+    talismanCloseTimer.current = setTimeout(() => {
+      setOpenTalismanCategory(null);
+    }, 150);
   };
 
+  const closeAllMenusExcept = (keep: string) => {
+    if (keep !== 'services') setServicesMenuOpen(false);
+    if (keep !== 'pray') setPrayMenuOpen(false);
+    if (keep !== 'products') setProductsMenuOpen(false);
+    if (keep !== 'contact') setContactMenuOpen(false);
+  };
+
+  const openServicesMenu = () => {
+    if (servicesCloseTimer.current) clearTimeout(servicesCloseTimer.current);
+    servicesCloseTimer.current = null;
+    closeAllMenusExcept('services');
+    setServicesMenuOpen(true);
+  };
+  const scheduleCloseServicesMenu = () => {
+    servicesCloseTimer.current = setTimeout(() => {
+      setServicesMenuOpen(false);
+    }, 200);
+  };
+
+  const openPrayMenu = () => {
+    if (prayCloseTimer.current) clearTimeout(prayCloseTimer.current);
+    prayCloseTimer.current = null;
+    closeAllMenusExcept('pray');
+    setPrayMenuOpen(true);
+  };
+  const scheduleClosePrayMenu = () => {
+    prayCloseTimer.current = setTimeout(() => {
+      setPrayMenuOpen(false);
+    }, 200);
+  };
+
+  const openProductsMenu = () => {
+    if (productsCloseTimer.current) clearTimeout(productsCloseTimer.current);
+    productsCloseTimer.current = null;
+    closeAllMenusExcept('products');
+    setProductsMenuOpen(true);
+  };
+  const scheduleCloseProductsMenu = () => {
+    productsCloseTimer.current = setTimeout(() => {
+      setProductsMenuOpen(false);
+    }, 200);
+  };
+
+  const openContactMenu = () => {
+    if (contactCloseTimer.current) clearTimeout(contactCloseTimer.current);
+    contactCloseTimer.current = null;
+    closeAllMenusExcept('contact');
+    setContactMenuOpen(true);
+  };
+  const scheduleCloseContactMenu = () => {
+    contactCloseTimer.current = setTimeout(() => {
+      setContactMenuOpen(false);
+    }, 200);
+  };
+
+  const toggleServicesMenu = () => setServicesMenuOpen(!servicesMenuOpen);
+  const togglePrayMenu = () => setPrayMenuOpen(!prayMenuOpen);
+  const toggleProductsMenu = () => setProductsMenuOpen(!productsMenuOpen);
+  const toggleContactMenu = () => setContactMenuOpen(!contactMenuOpen);
+
   const navLinks = [
-    { label: 'About', path: '/#about' },
-    { label: 'Services', path: '/#services' },
-    { label: 'Products', path: '/store' },
+    { label: 'Spiritual Services', path: '/#services' },
+    { label: 'Aura Healing', path: '/#pray-for' },
+    { label: 'Our Impact', path: '/store' },
     { label: 'Contact Us', path: '/contact' },
     { label: 'Blog', path: '/blog' },
   ];
@@ -171,10 +311,20 @@ const Header: React.FC = () => {
     }
     setIsOpen(false);
     setServicesMenuOpen(false);
+    setPrayMenuOpen(false);
+    setProductsMenuOpen(false);
+    setContactMenuOpen(false);
   };
 
   useEffect(() => {
+    if (!servicesMenuOpen) setOpenTalismanCategory(null);
+  }, [servicesMenuOpen]);
+
+  useEffect(() => {
     setServicesMenuOpen(false);
+    setPrayMenuOpen(false);
+    setProductsMenuOpen(false);
+    setContactMenuOpen(false);
     setUserMenuOpen(false);
   }, [location.pathname, location.hash]);
 
@@ -185,72 +335,570 @@ const Header: React.FC = () => {
   };
 
   return (
-    <div className="fixed w-full z-50 flex flex-col transition-all duration-300">
+    <>
+      <AnnouncementBar onHeightChange={setBarHeight} />
+      <div
+        id="main-fixed-nav-wrapper"
+        ref={navWrapperRef}
+        className="fixed w-full z-50 flex flex-col transition-all duration-300"
+        style={{ top: barHeight }}
+      >
       {/* Primary Navigation Bar */}
-      <header 
-        className={`relative z-[60] w-full transition-all duration-300 border-b ${
-          scrolled 
-            ? 'bg-white/98 backdrop-blur-md shadow-lg py-1 md:py-2 border-slate-100' 
-            : 'bg-spirit-900/85 backdrop-blur-md py-2 md:py-4 border-white/5'
+      <header
+        ref={primaryHeaderRef}
+        className={`relative z-[60] w-full transition-shadow duration-300 border-b bg-black border-white/10 font-sans py-1 md:py-1.5 ${
+          scrolled ? 'shadow-lg' : ''
         }`}
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="w-full px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center">
             <Link to="/" onClick={(e) => handleNavClick(e, '/#top')} className="flex items-center group">
-              <img src="https://res.cloudinary.com/dq0ccjs6y/image/upload/v1770399481/Jaadu_Ki-removebg-preview_wnzo57.png" alt="Jaadu ki kaat Logo" className={`transition-all duration-300 ${scrolled ? 'h-12 md:h-20 -my-2 md:-my-4 invert' : 'h-16 md:h-24 -my-2 md:-my-4'}`} />
+              <img
+                src="/logo.png"
+                alt="Improveaura Logo"
+                className="h-11 md:h-14 -my-1 transition-transform group-hover:scale-105"
+              />
             </Link>
 
             {/* Desktop Menu */}
-            <div className="hidden md:flex items-center space-x-6 lg:space-x-8">
-              <nav className="flex items-center space-x-1 lg:space-x-2">
+            <div className="hidden md:flex items-center space-x-3 lg:space-x-5">
+              <nav className="flex items-center space-x-0.5 lg:space-x-1.5">
                 {navLinks.map((link) => {
                   const isHashLink = link.path.startsWith('/#');
-                  const hash = isHashLink ? link.path.substring(1) : '';
-                  
-                  // Active state logic
-                  let isActive = false;
-                  if (isHashLink) {
-                    if (location.pathname === '/' && location.hash === hash) {
-                      isActive = true;
-                    }
-                  } else {
-                    isActive = location.pathname.startsWith(link.path);
-                  }
+                  const isActive = isHashLink ? false : location.pathname.startsWith(link.path);
+                  const isServices = link.label === 'Spiritual Services';
+                  const isPray = link.label === 'Aura Healing';
+                  const isProducts = link.label === 'Our Impact';
+                  const isContact = link.label === 'Contact Us';
+                  const hasDropdown = isServices || isPray || isProducts || isContact;
+
+                  const isMenuOpen = 
+                    isServices ? servicesMenuOpen :
+                    isPray ? prayMenuOpen :
+                    isProducts ? productsMenuOpen :
+                    isContact ? contactMenuOpen : false;
+
+                  const onMouseEnter = 
+                    isServices ? openServicesMenu :
+                    isPray ? openPrayMenu :
+                    isProducts ? openProductsMenu :
+                    isContact ? openContactMenu : undefined;
+
+                  const onMouseLeave = 
+                    isServices ? scheduleCloseServicesMenu :
+                    isPray ? scheduleClosePrayMenu :
+                    isProducts ? scheduleCloseProductsMenu :
+                    isContact ? scheduleCloseContactMenu : undefined;
+
+                  const toggle = 
+                    isServices ? toggleServicesMenu :
+                    isPray ? togglePrayMenu :
+                    isProducts ? toggleProductsMenu :
+                    isContact ? toggleContactMenu : undefined;
 
                   return (
-                  <div key={link.label} className="relative group/nav">
-                    {link.label === 'Services' ? (
-                      <button
-                        onClick={toggleServicesMenu}
-                        className={`text-[11px] lg:text-xs font-sans font-bold uppercase tracking-[0.2em] transition-all flex items-center px-3 py-2 lg:px-4 lg:py-2.5 rounded-lg border ${
-                          isActive || location.pathname.startsWith('/service')
-                            ? (scrolled ? 'bg-spirit-50 border-spirit-200 text-accent-700 shadow-sm' : 'bg-white/15 border-white/20 text-white shadow-sm')
-                            : (scrolled ? 'border-transparent text-slate-600 hover:bg-slate-50 hover:text-accent-600' : 'border-transparent text-white/80 hover:bg-white/10 hover:text-white drop-shadow-sm')
-                        }`}
-                      >
-                        {link.label}
-                        <ChevronDown size={14} className={`ml-1 transition-transform ${servicesMenuOpen ? 'rotate-180' : ''}`} />
-                      </button>
-                    ) : (
-                      <Link
-                        to={link.path}
-                        onClick={(e) => handleNavClick(e, link.path)}
-                        className={`text-[11px] lg:text-xs font-sans font-bold uppercase tracking-[0.2em] transition-all flex items-center px-3 py-2 lg:px-4 lg:py-2.5 rounded-lg border ${
-                          isActive
-                            ? (scrolled ? 'bg-spirit-50 border-spirit-200 text-accent-700 shadow-sm' : 'bg-white/15 border-white/20 text-white shadow-sm')
-                            : (scrolled ? 'border-transparent text-slate-600 hover:bg-slate-50 hover:text-accent-600' : 'border-transparent text-white/80 hover:bg-white/10 hover:text-white drop-shadow-sm')
-                        }`}
-                      >
-                        {link.label}
-                      </Link>
-                    )}
-                  </div>
-                )})}
+                    <div
+                      key={link.label}
+                      className="relative group/nav shrink-0"
+                      onMouseEnter={onMouseEnter}
+                      onMouseLeave={onMouseLeave}
+                    >
+                      {hasDropdown ? (
+                        <button
+                          onClick={toggle}
+                          className="text-[11px] lg:text-[12px] xl:text-[13px] font-sans font-extrabold uppercase tracking-wider transition-colors flex items-center px-2 py-1 lg:px-2.5 lg:py-1.5 text-white whitespace-nowrap cursor-pointer shrink-0"
+                        >
+                          <span className="relative inline-block pb-0.5 whitespace-nowrap">
+                            {link.label}
+                            <span
+                              className={`absolute left-0 -bottom-0.5 h-0.5 bg-white transition-all duration-300 ease-out ${
+                                isActive || isMenuOpen ? 'w-full' : 'w-0 group-hover/nav:w-full'
+                              }`}
+                            />
+                          </span>
+                          <ChevronDown size={13} className={`ml-1 transition-transform duration-200 shrink-0 ${isMenuOpen ? 'rotate-180 text-[#9e164a]' : ''}`} />
+                        </button>
+                      ) : (
+                        <Link
+                          to={link.path}
+                          onClick={(e) => handleNavClick(e, link.path)}
+                          className="text-[11px] lg:text-[12px] xl:text-[13px] font-sans font-extrabold uppercase tracking-wider transition-colors flex items-center px-2 py-1 lg:px-2.5 lg:py-1.5 text-white whitespace-nowrap shrink-0"
+                        >
+                          <span className="relative inline-block pb-0.5 whitespace-nowrap">
+                            {link.label}
+                            <span
+                              className={`absolute left-0 -bottom-0.5 h-0.5 bg-white transition-all duration-300 ease-out ${
+                                isActive ? 'w-full' : 'w-0 group-hover/nav:w-full'
+                              }`}
+                            />
+                          </span>
+                        </Link>
+                      )}
+
+                      {/* Contact Us Dropdown directly under Contact Us button */}
+                      {isContact && contactMenuOpen && (
+                        <div
+                          onMouseEnter={openContactMenu}
+                          onMouseLeave={scheduleCloseContactMenu}
+                          style={{ top: barHeight + primaryHeaderHeight }}
+                          className="hidden md:block fixed left-1/2 -translate-x-1/2 w-[760px] max-w-[95vw] z-[80] animate-fade-in origin-top"
+                        >
+                          <div className="bg-white rounded-2xl shadow-[0_20px_50px_rgba(0,0,0,0.18)] border border-slate-100 p-6 sm:p-7">
+                            {/* WhatsApp Quick Chat */}
+                            <div className="group/wa bg-slate-50 border border-slate-200/80 rounded-xl p-4 mb-5 flex items-center justify-between gap-5 transition-colors duration-300 hover:bg-emerald-50/70 hover:border-emerald-300">
+                              <h4 className="font-sans font-extrabold text-sm text-slate-500 uppercase tracking-wider shrink-0 inline-block origin-left animate-text-pulse transition-colors duration-300 group-hover/wa:text-emerald-800">
+                                WhatsApp Support
+                              </h4>
+                              <div className="flex items-center gap-2">
+                                <a
+                                  href={WHATSAPP_LINKS.spiritualMale}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="flex items-center gap-2 rounded-lg bg-white hover:bg-emerald-600 text-slate-700 hover:text-white py-3 px-4 border border-emerald-200 text-sm font-bold transition-colors duration-200"
+                                >
+                                  <WhatsAppIcon size={16} />
+                                  <span>Male</span>
+                                </a>
+                                <a
+                                  href={WHATSAPP_LINKS.spiritualFemale}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="flex items-center gap-2 rounded-lg bg-white hover:bg-emerald-600 text-slate-700 hover:text-white py-3 px-4 border border-emerald-200 text-sm font-bold transition-colors duration-200"
+                                >
+                                  <WhatsAppIcon size={16} />
+                                  <span>Female</span>
+                                </a>
+                                <a
+                                  href={WHATSAPP_LINKS.sales}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="flex items-center gap-2 rounded-lg bg-white hover:bg-emerald-600 text-slate-700 hover:text-white py-3 px-4 border border-emerald-200 text-sm font-bold transition-colors duration-200"
+                                >
+                                  <WhatsAppIcon size={16} />
+                                  <span>Sales</span>
+                                </a>
+                              </div>
+                            </div>
+
+                            {/* Navigation Links */}
+                            <div className="space-y-2.5">
+                              {contactLinkItems.length > 0 ? (
+                                contactLinkItems.map((item) => {
+                                  const Icon = getNavIcon(item.iconName);
+                                  const content = (
+                                    <>
+                                      <div
+                                        className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform overflow-hidden"
+                                        style={{ backgroundColor: item.bgColor, boxShadow: `0 6px 16px ${hexToRgba(item.bgColor, 0.45)}` }}
+                                      >
+                                        {item.iconImageUrl ? (
+                                          <img src={item.iconImageUrl} alt="" className="w-full h-full object-cover" />
+                                        ) : (
+                                          <Icon size={16} color={item.iconColor} />
+                                        )}
+                                      </div>
+                                      <div className="min-w-0 flex-1">
+                                        <span
+                                          className="font-sans font-extrabold text-[12px] tracking-wider uppercase leading-snug block"
+                                          style={{ color: item.textColor }}
+                                        >
+                                          {item.title}
+                                        </span>
+                                        <p className="text-slate-500 text-xs font-normal leading-snug mt-0">
+                                          {item.description}
+                                        </p>
+                                      </div>
+                                    </>
+                                  );
+
+                                  if (isChatWithUs(item.title)) {
+                                    return (
+                                      <button
+                                        key={item.id}
+                                        type="button"
+                                        onClick={() => {
+                                          setContactMenuOpen(false);
+                                          openLiveChat();
+                                        }}
+                                        className="w-full flex items-center gap-3 group cursor-pointer transition hover:translate-x-1 text-left"
+                                      >
+                                        {content}
+                                      </button>
+                                    );
+                                  }
+
+                                  return (
+                                    <Link
+                                      key={item.id}
+                                      to={resolveItemHref(item)}
+                                      onClick={() => setContactMenuOpen(false)}
+                                      className="w-full flex items-center gap-3 group cursor-pointer transition hover:translate-x-1 text-left"
+                                    >
+                                      {content}
+                                    </Link>
+                                  );
+                                })
+                              ) : (
+                                CONTACT_LINKS_FALLBACK.map((link) => {
+                                  const content = (
+                                    <>
+                                      <div className={`w-9 h-9 rounded-full flex items-center justify-center text-white shrink-0 ${link.circleBg} ${link.shadowColor} group-hover:scale-105 transition-transform`}>
+                                        <link.icon size={16} className="text-white" />
+                                      </div>
+                                      <div className="min-w-0 flex-1">
+                                        <span className={`font-sans font-extrabold text-[12px] tracking-wider uppercase leading-snug block ${link.titleColor}`}>
+                                          {link.title}
+                                        </span>
+                                        <p className="text-slate-500 text-xs font-normal leading-snug mt-0">
+                                          {link.desc}
+                                        </p>
+                                      </div>
+                                    </>
+                                  );
+
+                                  if (isChatWithUs(link.title)) {
+                                    return (
+                                      <button
+                                        key={link.title}
+                                        type="button"
+                                        onClick={() => {
+                                          setContactMenuOpen(false);
+                                          openLiveChat();
+                                        }}
+                                        className="w-full flex items-center gap-3 group cursor-pointer transition hover:translate-x-1 text-left"
+                                      >
+                                        {content}
+                                      </button>
+                                    );
+                                  }
+
+                                  return (
+                                    <Link
+                                      key={link.title}
+                                      to={link.href}
+                                      onClick={() => setContactMenuOpen(false)}
+                                      className="w-full flex items-center gap-3 group cursor-pointer transition hover:translate-x-1 text-left"
+                                    >
+                                      {content}
+                                    </Link>
+                                  );
+                                })
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Products Dropdown directly under Products button */}
+                      {isProducts && productsMenuOpen && (
+                        <div
+                          onMouseEnter={openProductsMenu}
+                          onMouseLeave={scheduleCloseProductsMenu}
+                          className="hidden md:block absolute left-1/2 -translate-x-1/2 top-full pt-2 w-[760px] max-w-[95vw] z-[80] animate-fade-in origin-top"
+                        >
+                          <div className="bg-white rounded-2xl shadow-[0_20px_50px_rgba(0,0,0,0.18)] border border-slate-100 p-7 sm:p-8">
+                            <div className="space-y-4">
+                              {impactItems.map((item) => {
+                                const Icon = getNavIcon(item.iconName);
+                                return (
+                                  <button
+                                    key={item.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setProductsMenuOpen(false);
+                                      if (item.pageEnabled && item.slug) {
+                                        navigate(resolveItemHref(item));
+                                      } else {
+                                        setImpactPopupItem(item);
+                                      }
+                                    }}
+                                    className="w-full flex items-center gap-5 group cursor-pointer transition hover:translate-x-1 text-left"
+                                  >
+                                    <div
+                                      className="w-14 h-14 rounded-full flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform overflow-hidden"
+                                      style={{ backgroundColor: item.bgColor, boxShadow: `0 4px 14px ${hexToRgba(item.bgColor, 0.4)}` }}
+                                    >
+                                      {item.iconImageUrl ? (
+                                        <img src={item.iconImageUrl} alt="" className="w-full h-full object-cover" />
+                                      ) : (
+                                        <Icon size={24} color={item.iconColor} />
+                                      )}
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                      <div className="relative pr-11">
+                                        <span
+                                          className="font-sans font-extrabold text-[14px] tracking-wider uppercase leading-snug block whitespace-nowrap"
+                                          style={{ color: item.textColor }}
+                                        >
+                                          {item.title}
+                                        </span>
+                                        <div
+                                          className="absolute right-0 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full flex items-center justify-center shrink-0 bg-transparent nav-arrow-hover transition-colors duration-200"
+                                          style={{ ['--hover-bg' as any]: hexToRgba(item.bgColor, 0.15) }}
+                                        >
+                                          <ArrowUpRight size={20} className="opacity-70 group-hover:opacity-100 transition-opacity" style={{ color: item.textColor }} />
+                                        </div>
+                                      </div>
+                                      <p className="text-slate-500 text-sm font-normal leading-snug mt-0">
+                                        {item.description}
+                                      </p>
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Pray For Dropdown directly under Pray For button */}
+                      {isPray && prayMenuOpen && (
+                        <div
+                          onMouseEnter={openPrayMenu}
+                          onMouseLeave={scheduleClosePrayMenu}
+                          style={{ top: barHeight + primaryHeaderHeight }}
+                          className="hidden md:block fixed left-1/2 -translate-x-1/2 w-[760px] max-w-[95vw] z-[80] animate-fade-in origin-top"
+                        >
+                          <div className="bg-white rounded-2xl shadow-[0_20px_50px_rgba(0,0,0,0.18)] border border-slate-100 p-7 sm:p-8">
+                            <div className="space-y-6">
+                              {auraHealingItems.map((item) => {
+                                const Icon = getNavIcon(item.iconName);
+                                return (
+                                  <Link
+                                    key={item.id}
+                                    to={resolveItemHref(item)}
+                                    onClick={() => setPrayMenuOpen(false)}
+                                    className="w-full flex items-center gap-5 group cursor-pointer transition hover:translate-x-1 text-left"
+                                  >
+                                    <div
+                                      className="w-14 h-14 rounded-full flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform overflow-hidden"
+                                      style={{ backgroundColor: item.bgColor, boxShadow: `0 4px 14px ${hexToRgba(item.bgColor, 0.4)}` }}
+                                    >
+                                      {item.iconImageUrl ? (
+                                        <img src={item.iconImageUrl} alt="" className="w-full h-full object-cover" />
+                                      ) : (
+                                        <Icon size={24} color={item.iconColor} />
+                                      )}
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                      <span
+                                        className="font-sans font-extrabold text-[14px] tracking-wider uppercase leading-snug block"
+                                        style={{ color: item.textColor }}
+                                      >
+                                        {item.title}
+                                      </span>
+                                      <p className="text-slate-500 text-sm font-normal leading-snug mt-0">
+                                        {item.description}
+                                      </p>
+                                    </div>
+                                  </Link>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Services Dropdown directly under Services button */}
+                      {isServices && servicesMenuOpen && (
+                        <div
+                          onMouseEnter={openServicesMenu}
+                          onMouseLeave={scheduleCloseServicesMenu}
+                          style={{ top: barHeight + primaryHeaderHeight }}
+                          className="hidden md:block fixed left-1/2 -translate-x-1/2 w-[930px] lg:w-[980px] max-w-[95vw] z-[80] animate-fade-in origin-top"
+                        >
+                          <div className="bg-white rounded-2xl shadow-[0_20px_50px_rgba(0,0,0,0.18)] border border-slate-100 p-6 flex gap-6">
+                            {/* Left Sidebar Panel */}
+                            <div className="w-[258px] shrink-0 pr-5 border-r border-slate-100">
+                              <h4 className="font-sans font-extrabold text-xs text-slate-400 uppercase tracking-wider pb-3 border-b border-slate-100 mb-3">
+                                Spiritual Services
+                              </h4>
+                              <nav className="flex flex-col space-y-1">
+                                <Link
+                                  to={ALL_TALISMANS_LINK.href}
+                                  onClick={(e) => {
+                                    setServicesMenuOpen(false);
+                                    handleNavClick(e, ALL_TALISMANS_LINK.href);
+                                  }}
+                                  className="flex items-center gap-2.5 py-1.5 px-2 rounded-lg text-[12.5px] font-sans font-bold tracking-wider uppercase text-slate-500 hover:text-[#9e164a] hover:bg-slate-50 transition group"
+                                >
+                                  <ALL_TALISMANS_LINK.icon size={13} className="text-slate-400 group-hover:text-[#9e164a] group-hover:scale-125 transition-transform duration-200 shrink-0" />
+                                  <span className="truncate">{ALL_TALISMANS_LINK.label}</span>
+                                </Link>
+
+                                {talismanCategories.map((category) => {
+                                  const expanded = openTalismanCategory === category.id;
+                                  const CategoryIcon = getNavIcon(category.iconName);
+                                  return (
+                                    <div
+                                      key={category.id}
+                                      className="relative"
+                                      onMouseEnter={() => openTalismanFlyout(category.id)}
+                                      onMouseLeave={scheduleCloseTalismanFlyout}
+                                    >
+                                      <button
+                                        type="button"
+                                        className={`w-full flex items-center gap-2.5 py-1.5 px-2 rounded-lg text-[12.5px] font-sans font-bold tracking-wider uppercase transition group cursor-pointer ${
+                                          expanded ? 'bg-slate-50' : 'text-slate-500 hover:bg-slate-50'
+                                        }`}
+                                        style={expanded ? { color: category.textColor } : undefined}
+                                      >
+                                        {category.iconImageUrl ? (
+                                          <img src={category.iconImageUrl} alt="" className="w-[13px] h-[13px] rounded-full object-cover shrink-0" />
+                                        ) : (
+                                          <CategoryIcon
+                                            size={13}
+                                            className="shrink-0 transition-transform duration-200 group-hover:scale-125"
+                                            style={{ color: expanded ? category.textColor : undefined }}
+                                          />
+                                        )}
+                                        <span className="flex-1 text-left truncate">{category.title}</span>
+                                        <ChevronRight
+                                          size={12}
+                                          className={`shrink-0 transition-transform ${expanded ? 'translate-x-0.5' : 'text-slate-400'}`}
+                                          style={{ color: expanded ? category.textColor : undefined }}
+                                        />
+                                      </button>
+
+                                      {expanded && (
+                                        <div className="absolute left-full top-1/2 -translate-y-1/2 ml-3 z-[90] w-[460px] bg-white rounded-2xl shadow-[0_20px_50px_rgba(0,0,0,0.25)] border-2 border-slate-200 p-5 animate-fade-in">
+                                          <h5
+                                            className="font-sans font-extrabold text-[11px] uppercase tracking-wider pb-2.5 mb-3 border-b border-slate-100"
+                                            style={{ color: category.textColor }}
+                                          >
+                                            {category.title}
+                                          </h5>
+                                          <div className="grid grid-cols-2 gap-x-4 gap-y-3.5">
+                                            {category.items.map((item) => {
+                                              const ItemIcon = getNavIcon(item.iconName);
+                                              return (
+                                                <Link
+                                                  key={item.id}
+                                                  to={resolveItemHref(item)}
+                                                  onClick={(e) => {
+                                                    setServicesMenuOpen(false);
+                                                    setOpenTalismanCategory(null);
+                                                    handleNavClick(e, resolveItemHref(item));
+                                                  }}
+                                                  className="flex items-center gap-3 group/item cursor-pointer transition hover:translate-x-1"
+                                                >
+                                                  <div
+                                                    className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 group-hover/item:scale-105 transition-transform overflow-hidden"
+                                                    style={{ backgroundColor: item.bgColor, boxShadow: `0 4px 14px ${hexToRgba(item.bgColor, 0.4)}` }}
+                                                  >
+                                                    {item.iconImageUrl ? (
+                                                      <img src={item.iconImageUrl} alt="" className="w-full h-full object-cover" />
+                                                    ) : (
+                                                      <ItemIcon size={18} color={item.iconColor} />
+                                                    )}
+                                                  </div>
+                                                  <span
+                                                    className="font-sans font-extrabold text-[12px] tracking-wide uppercase leading-snug"
+                                                    style={{ color: item.textColor }}
+                                                  >
+                                                    {item.title}
+                                                  </span>
+                                                </Link>
+                                              );
+                                            })}
+                                          </div>
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </nav>
+                            </div>
+
+                            {/* Right Main Grid */}
+                            <div
+                              className={`flex-1 min-w-0 transition-all duration-200 ${
+                                openTalismanCategory ? 'blur-sm opacity-60 pointer-events-none select-none' : ''
+                              }`}
+                            >
+                              <h4 className="font-sans font-extrabold text-xs text-slate-400 uppercase tracking-wider pb-3 border-b border-slate-100 mb-4">
+                                Spiritual Products & Services
+                              </h4>
+
+                              {/* 2-Column Grid matching Divi screenshot */}
+                              <div className="grid grid-cols-2 gap-x-6 gap-y-3.5">
+                                {servicesGridItems.map((item) => {
+                                  const Icon = getNavIcon(item.iconName);
+                                  return (
+                                    <Link
+                                      key={item.id}
+                                      to={resolveItemHref(item)}
+                                      onClick={() => setServicesMenuOpen(false)}
+                                      className="flex items-center gap-3 group cursor-pointer transition hover:translate-x-1 text-left"
+                                    >
+                                      <div
+                                        className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform overflow-hidden"
+                                        style={{ backgroundColor: item.bgColor, boxShadow: `0 4px 14px ${hexToRgba(item.bgColor, 0.4)}` }}
+                                      >
+                                        {item.iconImageUrl ? (
+                                          <img src={item.iconImageUrl} alt="" className="w-full h-full object-cover" />
+                                        ) : (
+                                          <Icon size={18} color={item.iconColor} />
+                                        )}
+                                      </div>
+                                      <div className="min-w-0 flex-1">
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                          <span
+                                            className="font-sans font-extrabold text-[12px] tracking-wider uppercase leading-snug"
+                                            style={{ color: item.textColor }}
+                                          >
+                                            {item.title}
+                                          </span>
+                                          {item.badgeText && (
+                                            <span
+                                              className="text-white text-[9px] font-bold px-1.5 py-0.2 rounded-full uppercase tracking-tight"
+                                              style={{ backgroundColor: item.badgeColor || item.bgColor }}
+                                            >
+                                              {item.badgeText}
+                                            </span>
+                                          )}
+                                        </div>
+                                        <p className="text-slate-500 text-[11px] font-normal leading-tight mt-0.5 truncate">
+                                          {item.description}
+                                        </p>
+                                      </div>
+                                    </Link>
+                                  );
+                                })}
+                              </div>
+
+                              {/* Bottom Full-Width Pill Button */}
+                              <Link
+                                to="/services"
+                                onClick={() => setServicesMenuOpen(false)}
+                                className="w-full py-3.5 px-6 rounded-full text-white font-sans font-extrabold text-xs uppercase tracking-widest text-center shadow-lg bg-[#9e164a] hover:bg-[#7d1139] shadow-[0_8px_20px_rgba(158,22,74,0.35)] transition-all block mt-5"
+                              >
+                                EXPLORE ALL SERVICES & SOLUTIONS
+                              </Link>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </nav>
 
-              <div className="flex items-center gap-4 border-l border-white/10 pl-6">
+              <div className="flex items-center gap-3 border-l border-white/10 pl-4 sm:pl-6 shrink-0">
+                  {/* Site Search (menu items & pages) */}
+                  <MenuSearch />
+
+                  {/* Donate Now Button */}
+                  <button
+                    onClick={() => setIsDonationModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-[#9e164a] to-[#7d1139] hover:from-[#7d1139] hover:to-[#5e0d2b] text-white shadow-[0_4px_15px_rgba(158,22,74,0.35)] transition-all transform hover:scale-105 active:scale-95 whitespace-nowrap cursor-pointer"
+                  >
+                    <Heart size={13} className="fill-current text-white animate-pulse" />
+                    <span>Donate Now</span>
+                  </button>
+
                   {/* Cart Icon (Desktop) */}
-                  <Link to="/cart" className={`relative p-2 transition-colors ${scrolled ? 'text-spirit-900 hover:text-accent-600' : 'text-white hover:text-accent-300'}`}>
+                  <Link to="/cart" className="relative p-2 transition-colors text-white/70 hover:text-white">
                     <ShoppingCart size={24} />
                     {cartCount > 0 && (
                       <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] font-bold w-5 h-5 flex items-center justify-center rounded-full shadow-md border-2 border-white">
@@ -264,7 +912,7 @@ const Header: React.FC = () => {
                     <div className="relative">
                       <button 
                         onClick={() => setUserMenuOpen(!userMenuOpen)}
-                        className={`flex items-center gap-2 font-bold text-sm transition-transform ${userMenuOpen ? 'scale-110' : ''} ${scrolled ? 'text-spirit-900' : 'text-white'}`}
+                        className={`flex items-center gap-2 font-bold text-sm transition-transform text-white ${userMenuOpen ? 'scale-110' : ''}`}
                       >
                          <div className={`w-9 h-9 rounded-full flex items-center justify-center text-white border-2 transition-colors ${userMenuOpen ? 'border-accent-300 bg-accent-600' : 'border-transparent bg-accent-500'}`}>
                             {user.name ? user.name.charAt(0).toUpperCase() : 'U'}
@@ -281,27 +929,35 @@ const Header: React.FC = () => {
                                  <p className="text-xs text-slate-500 truncate mt-0.5">{user.email}</p>
                               </div>
                               <div className="p-2">
-                                <Link 
-                                  to="/orders" 
+                                <Link
+                                  to="/dashboard"
                                   onClick={() => setUserMenuOpen(false)}
                                   className="w-full text-left px-4 py-3 text-sm text-slate-600 hover:bg-slate-50 hover:text-spirit-900 rounded-xl flex items-center gap-3 transition-colors font-medium mb-1"
                                 >
-                                   <Package size={16} /> 
+                                   <LayoutGrid size={16} />
+                                   <span>My Dashboard</span>
+                                </Link>
+                                <Link
+                                  to="/dashboard?tab=orders"
+                                  onClick={() => setUserMenuOpen(false)}
+                                  className="w-full text-left px-4 py-3 text-sm text-slate-600 hover:bg-slate-50 hover:text-spirit-900 rounded-xl flex items-center gap-3 transition-colors font-medium mb-1"
+                                >
+                                   <Package size={16} />
                                    <span>My Orders</span>
                                 </Link>
-                                <Link 
-                                  to="/cart" 
+                                <Link
+                                  to="/cart"
                                   onClick={() => setUserMenuOpen(false)}
                                   className="w-full text-left px-4 py-3 text-sm text-slate-600 hover:bg-slate-50 hover:text-spirit-900 rounded-xl flex items-center gap-3 transition-colors font-medium mb-1"
                                 >
-                                   <ShoppingCart size={16} /> 
+                                   <ShoppingCart size={16} />
                                    <span>Cart</span>
                                 </Link>
-                                <button 
+                                <button
                                   onClick={handleLogout}
                                   className="w-full text-left px-4 py-3 text-sm text-red-500 hover:bg-red-50 hover:text-red-700 rounded-xl flex items-center gap-3 transition-colors font-medium"
                                 >
-                                   <LogOut size={16} /> 
+                                   <LogOut size={16} />
                                    <span>Sign Out</span>
                                 </button>
                               </div>
@@ -310,13 +966,9 @@ const Header: React.FC = () => {
                       )}
                     </div>
                   ) : (
-                    <Link 
+                    <Link
                         to="/login"
-                        className={`text-xs font-bold uppercase tracking-wider px-4 py-2 rounded-lg border transition-all ${
-                            scrolled 
-                                ? 'border-spirit-900 text-spirit-900 hover:bg-spirit-900 hover:text-white' 
-                                : 'border-white/30 text-white hover:bg-white hover:text-spirit-900'
-                        }`}
+                        className="text-xs font-bold px-5 py-1.5 rounded-full transition-all bg-[#9e164a] text-white hover:bg-[#7d1139] shadow-sm"
                     >
                         Login
                     </Link>
@@ -325,9 +977,18 @@ const Header: React.FC = () => {
             </div>
 
             {/* Mobile Actions */}
-            <div className="flex md:hidden items-center gap-4">
+            <div className="flex md:hidden items-center gap-2.5">
+               {/* Mobile Donate Now */}
+               <button
+                 onClick={() => setIsDonationModalOpen(true)}
+                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-bold uppercase bg-gradient-to-r from-[#9e164a] to-[#7d1139] text-white shadow-sm whitespace-nowrap cursor-pointer"
+               >
+                 <Heart size={12} className="fill-current" />
+                 <span>Donate</span>
+               </button>
+
                {/* Cart Icon (Mobile) */}
-               <Link to="/cart" className={`relative p-2 transition-colors ${scrolled ? 'text-spirit-900' : 'text-white'}`}>
+               <Link to="/cart" className="relative p-2 transition-colors text-white/70">
                 <ShoppingCart size={24} />
                 {cartCount > 0 && (
                   <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] font-bold w-5 h-5 flex items-center justify-center rounded-full shadow-md border-2 border-white">
@@ -337,10 +998,8 @@ const Header: React.FC = () => {
               </Link>
 
               {/* Mobile Menu Button */}
-              <button 
-                className={`p-2 rounded-lg transition-colors ${
-                  scrolled ? 'text-spirit-900 hover:bg-slate-100' : 'text-white hover:bg-white/10'
-                }`}
+              <button
+                className="p-2 rounded-lg transition-colors text-white hover:bg-white/10"
                 onClick={() => setIsOpen(!isOpen)}
               >
                 {isOpen ? <X size={28} /> : <Menu size={28} />}
@@ -351,25 +1010,95 @@ const Header: React.FC = () => {
 
         {/* Mobile Dropdown */}
         {isOpen && (
-          <div className="md:hidden bg-white absolute top-full left-0 w-full shadow-2xl border-t border-slate-100 animate-fade-in-up">
-            <div className="flex flex-col py-8 px-8 space-y-6">
+          <div className="md:hidden bg-white absolute top-full left-0 w-full shadow-2xl border-t border-slate-100 animate-fade-in-up max-h-[calc(100vh-80px)] overflow-y-auto">
+            <div className="flex flex-col py-6 px-6 space-y-5">
+              <MenuSearch variant="mobile" onNavigate={() => setIsOpen(false)} />
+
               {navLinks.map((link) => (
                 <Link
                   key={link.label}
                   to={link.path}
                   onClick={(e) => handleNavClick(e, link.path)}
-                  className="text-xl font-serif font-bold text-spirit-900 hover:text-accent-600 flex items-center justify-between group"
+                  className="text-lg font-serif font-bold text-spirit-900 hover:text-[#9e164a] flex items-center justify-between group py-0.5"
                 >
                   {link.label}
-                  <div className="w-2 h-2 rounded-full bg-accent-500 opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                  <div className="w-2 h-2 rounded-full bg-[#9e164a] opacity-0 group-hover:opacity-100 transition-opacity"></div>
                 </Link>
               ))}
               
-              <div className="border-t border-slate-100 pt-6 space-y-4">
+              {/* Instant WhatsApp Support on Mobile */}
+              <div className="border-t border-slate-100 pt-3">
+                {/* Box 1: Spiritual Person */}
+                <div className="bg-emerald-50/70 border border-emerald-200/90 rounded-2xl p-2.5 mb-2.5 shadow-sm">
+                  <p className="text-[11px] font-sans font-extrabold uppercase tracking-wider text-emerald-800 mb-2 flex items-center gap-1.5">
+                    <Sparkles size={13} className="text-emerald-600" />
+                    <span>Chat With Spiritual Person</span>
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <a
+                      href={WHATSAPP_LINKS.spiritualMale}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center justify-center gap-2 rounded-xl bg-white hover:bg-emerald-600 hover:text-white px-3 py-2 transition-all border border-emerald-200 shadow-sm"
+                    >
+                      <UserIcon size={14} className="text-emerald-700" />
+                      <span className="text-xs font-bold text-slate-800">Male</span>
+                    </a>
+                    <a
+                      href={WHATSAPP_LINKS.spiritualFemale}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center justify-center gap-2 rounded-xl bg-white hover:bg-emerald-600 hover:text-white px-3 py-2 transition-all border border-emerald-200 shadow-sm"
+                    >
+                      <UserIcon size={14} className="text-emerald-700" />
+                      <span className="text-xs font-bold text-slate-800">Female</span>
+                    </a>
+                  </div>
+                </div>
+
+                {/* Box 2: Sales Person Highlighted Box */}
+                <div className="bg-accent-50/80 border-2 border-accent-200 rounded-2xl p-2.5 shadow-sm">
+                  <p className="text-[11px] font-sans font-extrabold uppercase tracking-wider text-[#7d1139] mb-1.5 flex items-center gap-1.5">
+                    <ShoppingBag size={13} className="text-[#9e164a]" />
+                    <span>Store Orders Support</span>
+                  </p>
+                  <a
+                    href={WHATSAPP_LINKS.sales}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-center gap-2 rounded-xl bg-white hover:bg-[#9e164a] hover:text-white px-3 py-2 transition-all border border-accent-200 shadow-sm w-full"
+                  >
+                    <ShoppingBag size={14} className="text-[#9e164a]" />
+                    <span className="text-xs font-bold text-slate-800">Chat with Sales Person</span>
+                  </a>
+                </div>
+              </div>
+
+              {/* Embossed Categories in Mobile Menu */}
+              <div className="border-t border-slate-100 pt-3">
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2.5">Popular Categories</p>
+                <div className="grid grid-cols-2 gap-2">
+                  {PRODUCTS_GRID.slice(0, 6).map((item) => (
+                    <Link
+                      key={item.label}
+                      to="/store"
+                      onClick={() => setIsOpen(false)}
+                      className="flex items-center gap-2 p-2 rounded-xl bg-white border border-slate-200 shadow-[0_2px_8px_rgba(0,0,0,0.06)] active:scale-95 transition-all"
+                    >
+                      <div className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 bg-gradient-to-br ${item.gradient} text-white shadow-sm`}>
+                        <item.icon size={14} />
+                      </div>
+                      <span className="text-xs font-bold text-slate-800 truncate">{item.label}</span>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+
+              <div className="border-t border-slate-100 pt-4 space-y-3">
                   <Link 
                     to="/cart"
                     onClick={() => setIsOpen(false)}
-                    className="text-xl font-serif font-bold text-spirit-900 hover:text-accent-600 flex items-center justify-between group"
+                    className="text-lg font-serif font-bold text-spirit-900 hover:text-accent-600 flex items-center justify-between group"
                   >
                     Shopping Cart
                     <div className="flex items-center gap-2">
@@ -389,224 +1118,105 @@ const Header: React.FC = () => {
                                <p className="text-xs text-slate-500">Logged In</p>
                            </div>
                         </div>
-                        <Link to="/orders" onClick={() => setIsOpen(false)} className="text-spirit-600 font-bold flex items-center gap-2"><Package size={18}/> My Orders</Link>
+                        <Link to="/dashboard" onClick={() => setIsOpen(false)} className="text-spirit-600 font-bold flex items-center gap-2"><LayoutGrid size={18}/> My Dashboard</Link>
+                        <Link to="/dashboard?tab=orders" onClick={() => setIsOpen(false)} className="text-spirit-600 font-bold flex items-center gap-2"><Package size={18}/> My Orders</Link>
                         <button onClick={handleLogout} className="text-red-500 font-bold text-sm text-left flex items-center gap-2"><LogOut size={18}/> Logout</button>
                      </div>
                   ) : (
                     <Link 
                         to="/login"
                         onClick={() => setIsOpen(false)}
-                        className="block w-full text-center bg-spirit-900 text-white font-bold py-3 rounded-xl"
+                        className="block w-full text-center bg-[#9e164a] text-white font-bold py-3 rounded-full"
                     >
                         Login / Sign Up
                     </Link>
                   )}
+
+                  {/* Mobile Drawer Donate Button */}
+                  <button
+                    onClick={() => { setIsOpen(false); setIsDonationModalOpen(true); }}
+                    className="flex items-center justify-center gap-2 w-full bg-gradient-to-r from-[#9e164a] to-[#7d1139] text-white font-bold py-3 rounded-full text-sm shadow-md cursor-pointer mt-3"
+                  >
+                    <Heart size={16} className="fill-current" />
+                    <span>Donate Now (Sadaqah)</span>
+                  </button>
               </div>
             </div>
           </div>
         )}
-        {/* Services Full Width Mega Menu */}
-        {servicesMenuOpen && (
-          <div className="absolute top-full left-0 w-full bg-white shadow-2xl border-t border-slate-100 z-[80] animate-fade-in origin-top">
-            <div className="max-w-7xl mx-auto px-6 sm:px-8 pt-6 pb-6 relative flex flex-col">
-              <button 
-                onClick={() => setServicesMenuOpen(false)}
-                className="absolute top-5 right-6 p-2 rounded-full hover:bg-slate-100 text-slate-400 hover:text-spirit-900 transition-colors z-[90]"
-                aria-label="Close services menu"
+
+        {/* Our Impact — Cause Detail Popup */}
+        {impactPopupItem && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center px-4 animate-fade-in">
+            <div
+              className="absolute inset-0 bg-spirit-900/80 backdrop-blur-sm"
+              onClick={() => setImpactPopupItem(null)}
+            ></div>
+            <div className="bg-white rounded-3xl w-full max-w-md relative z-10 shadow-2xl overflow-hidden animate-fade-in-up border border-slate-100">
+              <button
+                onClick={() => setImpactPopupItem(null)}
+                className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 transition-colors bg-slate-100 hover:bg-slate-200 p-1.5 rounded-full z-10"
+                aria-label="Close"
               >
-                <X size={22} />
+                <X size={18} />
               </button>
-              
-              {/* Mega-menu Header with Tabs and Quick Link */}
-              <div className="mb-5 border-b border-slate-100 pb-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4 pr-10">
-                <div>
-                  <h2 className="text-2xl font-serif font-bold text-spirit-950 flex items-center gap-2">
-                    <span>Our Spiritual Services</span>
-                    <span className="text-xs bg-accent-100 text-accent-800 font-sans font-bold px-2.5 py-0.5 rounded-full">
-                      {servicesList.length} Offerings
-                    </span>
-                  </h2>
-                  <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                    Explore verified Quranic consultations, authentic Istikhara, and personalized spiritual remedies
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-3">
-                  {/* Tabs */}
-                  <div className="inline-flex bg-slate-100 p-1 rounded-xl">
-                    <button
-                      type="button"
-                      onClick={() => setActiveServicesTab('services')}
-                      className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                        activeServicesTab === 'services'
-                          ? 'bg-white text-spirit-950 shadow-xs'
-                          : 'text-slate-600 hover:text-spirit-900'
-                      }`}
-                    >
-                      <Sparkles size={14} className={activeServicesTab === 'services' ? 'text-accent-600' : ''} />
-                      <span>Services ({servicesList.length})</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveServicesTab('categories')}
-                      className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                        activeServicesTab === 'categories'
-                          ? 'bg-white text-spirit-950 shadow-xs'
-                          : 'text-slate-600 hover:text-spirit-900'
-                      }`}
-                    >
-                      <Layers size={14} className={activeServicesTab === 'categories' ? 'text-accent-600' : ''} />
-                      <span>Categories ({serviceCategories.length})</span>
-                    </button>
-                  </div>
-
-                  {/* Link to full Services Page */}
-                  <Link
-                    to="/services"
-                    onClick={() => setServicesMenuOpen(false)}
-                    className="text-xs font-bold text-accent-800 bg-accent-50 hover:bg-accent-100 border border-accent-200 px-3.5 py-1.5 rounded-xl transition flex items-center gap-1"
-                  >
-                    <span>View All Services</span>
-                    <ArrowRight size={13} />
-                  </Link>
-                </div>
-              </div>
-
-              {/* Scrollable Container */}
-              <div className="relative">
-                <div 
-                  ref={servicesMenuRef} 
-                  className="max-h-[55vh] overflow-y-auto hide-scrollbar scroll-smooth pr-14" 
-                  style={{ msOverflowStyle: 'none', scrollbarWidth: 'none' }}
+              <div className="p-6 sm:p-7">
+                <div
+                  className="w-14 h-14 rounded-full flex items-center justify-center shrink-0 mb-4 overflow-hidden"
+                  style={{ backgroundColor: impactPopupItem.bgColor, boxShadow: `0 6px 16px ${hexToRgba(impactPopupItem.bgColor, 0.45)}` }}
                 >
-                  {activeServicesTab === 'services' ? (
-                    servicesList.length > 0 ? (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 pb-4">
-                        {servicesList.map((service) => (
-                          <Link
-                            key={service.id}
-                            to="/services"
-                            onClick={() => setServicesMenuOpen(false)}
-                            className="group flex flex-col justify-between bg-slate-50 hover:bg-spirit-50/70 rounded-2xl p-4 transition-all duration-200 hover:shadow-md border border-slate-100 hover:border-spirit-200 text-left"
-                          >
-                            <div>
-                              {service.imageUrl && (
-                                <div className="w-full h-24 rounded-xl overflow-hidden mb-3 bg-slate-200">
-                                  <img
-                                    src={service.imageUrl}
-                                    alt={service.title}
-                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                                  />
-                                </div>
-                              )}
-                              <div className="flex items-center justify-between gap-2 mb-2.5">
-                                <div className="w-9 h-9 rounded-xl bg-white group-hover:bg-spirit-100 border border-slate-200/70 group-hover:border-spirit-300 flex items-center justify-center transition shadow-2xs shrink-0">
-                                  {renderSpiritualIcon(service.icon)}
-                                </div>
-                                <span className="text-[10px] font-bold text-spirit-700 bg-spirit-100/70 group-hover:bg-spirit-200/70 px-2 py-0.5 rounded-full line-clamp-1 max-w-[140px]">
-                                  {service.category || 'Spiritual Remedy'}
-                                </span>
-                              </div>
-
-                              <h3 className="font-serif font-bold text-sm text-spirit-950 group-hover:text-accent-700 transition line-clamp-1">
-                                {service.title}
-                              </h3>
-                              <p className="text-xs text-slate-500 mt-1 line-clamp-2 leading-relaxed">
-                                {service.description}
-                              </p>
-                            </div>
-
-                            <div className="mt-3 pt-2.5 border-t border-slate-200/50 flex items-center justify-between text-[11px]">
-                              <span className="font-semibold text-spirit-900 bg-white px-2 py-0.5 rounded-md border border-slate-200/50">
-                                {service.price || 'Free Consultation'}
-                              </span>
-                              <span className="text-accent-700 font-bold flex items-center gap-1 group-hover:translate-x-1 transition-transform">
-                                <span>Consult</span>
-                                <ArrowRight size={12} />
-                              </span>
-                            </div>
-                          </Link>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="text-center py-12 text-slate-500">
-                        <Sparkles size={32} className="mx-auto text-slate-300 mb-2" />
-                        <p className="text-sm font-semibold">No services loaded yet.</p>
-                      </div>
-                    )
+                  {impactPopupItem.iconImageUrl ? (
+                    <img src={impactPopupItem.iconImageUrl} alt="" className="w-full h-full object-cover" />
                   ) : (
-                    serviceCategories.length > 0 ? (
-                      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 pb-4">
-                        {serviceCategories.map((category) => (
-                          <Link
-                            key={category.id}
-                            to={`/service-category/${category.id}`}
-                            onClick={() => setServicesMenuOpen(false)}
-                            className="group flex flex-col items-center bg-slate-50 rounded-2xl p-4 transition-all hover:bg-spirit-50 hover:shadow-md border border-slate-100 hover:border-spirit-200"
-                          >
-                            {category.imageUrl ? (
-                              <div className="w-full h-28 rounded-xl overflow-hidden mb-3 bg-slate-200">
-                                <img 
-                                  src={category.imageUrl} 
-                                  alt={category.name} 
-                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" 
-                                />
-                              </div>
-                            ) : (
-                              <div className="w-full h-28 rounded-xl mb-3 bg-spirit-100 flex items-center justify-center text-spirit-400">
-                                <Package size={36} />
-                              </div>
-                            )}
-                            <h3 className="font-serif font-bold text-sm text-spirit-950 group-hover:text-accent-700 transition text-center">
-                              {category.name}
-                            </h3>
-                            <p className="text-xs text-slate-500 mt-1 line-clamp-2 text-center">
-                              {category.description}
-                            </p>
-                          </Link>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="text-center py-12 text-slate-500">
-                        <Package size={32} className="mx-auto text-slate-300 mb-2" />
-                        <p className="text-sm font-semibold">No service categories available at the moment.</p>
-                      </div>
-                    )
+                    React.createElement(getNavIcon(impactPopupItem.iconName), { size: 26, color: impactPopupItem.iconColor })
                   )}
                 </div>
-                
-                {/* Internal Scroll Buttons */}
-                {((activeServicesTab === 'services' && servicesList.length > 8) || 
-                  (activeServicesTab === 'categories' && serviceCategories.length > 4)) && (
-                  <div className="absolute right-0 top-1/2 -translate-y-1/2 flex flex-col gap-2 py-3 bg-white/95 backdrop-blur-sm px-1.5 rounded-xl shadow-lg border border-slate-100">
-                    <button 
-                      onClick={() => scrollServicesMenu('up')}
-                      className="p-1.5 transition-all hover:scale-110 active:scale-95 text-slate-400 hover:text-spirit-900 border border-transparent hover:border-slate-200 rounded-full cursor-pointer"
-                      aria-label="Scroll Up"
-                    >
-                      <ArrowUp size={20} />
-                    </button>
-                    <div className="w-full h-[1px] bg-slate-100"></div>
-                    <button 
-                      onClick={() => scrollServicesMenu('down')}
-                      className="p-1.5 transition-all hover:scale-110 active:scale-95 text-slate-400 hover:text-spirit-900 border border-transparent hover:border-slate-200 rounded-full cursor-pointer"
-                      aria-label="Scroll Down"
-                    >
-                      <ArrowDown size={20} />
-                    </button>
-                  </div>
-                )}
+                <h3
+                  className="font-sans font-extrabold text-base uppercase tracking-wide leading-snug mb-3 pr-6"
+                  style={{ color: impactPopupItem.textColor }}
+                >
+                  {impactPopupItem.title}
+                </h3>
+                <p className="text-slate-600 text-sm leading-relaxed mb-4">
+                  {impactPopupItem.message}
+                </p>
+                <div
+                  className="rounded-xl border px-4 py-3 mb-6"
+                  style={{ backgroundColor: hexToRgba(impactPopupItem.bgColor, 0.1), borderColor: hexToRgba(impactPopupItem.bgColor, 0.25) }}
+                >
+                  <p className="font-sans font-extrabold text-sm leading-snug" style={{ color: impactPopupItem.textColor }}>
+                    {impactPopupItem.contributionText}
+                  </p>
+                </div>
+                <button
+                  onClick={() => {
+                    setImpactPopupItem(null);
+                    setIsDonationModalOpen(true);
+                  }}
+                  className="w-full flex items-center justify-center gap-2 py-3 px-6 rounded-full text-white font-sans font-extrabold text-xs uppercase tracking-widest text-center shadow-lg bg-[#9e164a] hover:bg-[#7d1139] shadow-[0_8px_20px_rgba(158,22,74,0.35)] transition-all"
+                >
+                  <Heart size={14} className="fill-current" />
+                  <span>Contribute Now</span>
+                </button>
               </div>
             </div>
           </div>
         )}
+
+        {/* Global Donation Modal */}
+        <DonationModal
+          isOpen={isDonationModalOpen}
+          onClose={() => setIsDonationModalOpen(false)}
+        />
+
       </header>
-      
+
       {/* Daily Duaa Bar */}
       <div className="w-full">
         <DailyDuaa />
       </div>
-    </div>
+      </div>
+    </>
   );
 };
 

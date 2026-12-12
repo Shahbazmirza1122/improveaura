@@ -1,12 +1,17 @@
 
 import { supabase } from "../lib/supabase";
+import { sendCampaignEmail } from "./campaignEmailService";
 
 // NOTE: Ensure your Google Apps Script is deployed as a Web App with:
 // Execute as: "Me"
 // Who has access: "Anyone"
 const scriptUrl = 'https://script.google.com/macros/s/AKfycbzw73C-NQzPpF0mFAz4heqHvUHyXp7lzdqfN1hsRGsk-JdOfnk6NYvKdbt_zJ62v9kvxQ/exec'; 
 
-export const submitToGoogleSheet = async (sheetName: string, data: Record<string, any>) => {
+export const submitToGoogleSheet = async (
+  sheetName: string,
+  data: Record<string, any>,
+  options?: { sendConfirmation?: boolean }
+) => {
   const now = new Date();
   const timestamp = now.toLocaleDateString() + ' ' + now.toLocaleTimeString();
 
@@ -33,6 +38,28 @@ export const submitToGoogleSheet = async (sheetName: string, data: Record<string
     console.log("Failed to save lead to supabase", e);
   }
 
+  // Most forms (Contact, Istikhara, Isme Azam, Prayer Requests, Dua, custom
+  // service consultations, Donations) have no confirmation email at all today
+  // — the submitter just sees an on-page success state. Send a short generic
+  // "we've got it" email so they have something in their inbox too. Callers
+  // with their own tailored confirmation (e.g. CartPage's order receipt) opt
+  // out via { sendConfirmation: false } to avoid sending two emails.
+  if (options?.sendConfirmation !== false) {
+    const email =
+      data["Email Address"] || data["Email"] || data["email"] || "";
+    const fullName =
+      data["Full Name"] ||
+      [data["First Name"], data["Last Name"]].filter(Boolean).join(" ") ||
+      "";
+    if (email && email.trim() && email.trim().toLowerCase() !== "n/a") {
+      try {
+        await sendFormConfirmationEmail(email.trim(), fullName.trim());
+      } catch (e) {
+        console.warn("Failed to send form confirmation email:", e);
+      }
+    }
+  }
+
   try {
     await fetch(scriptUrl, {
       method: 'POST',
@@ -47,60 +74,76 @@ export const submitToGoogleSheet = async (sheetName: string, data: Record<string
   }
 };
 
-export const sendCustomEmail = async (recipients: string[], subject: string, htmlBody: string) => {
-    let allSuccess = true;
-    for (const email of recipients) {
-        if (!email || !email.trim()) continue;
-        
-        const formData = new URLSearchParams();
-        formData.append('action', 'send_email');
-        formData.append('recipient', email.trim());
-        formData.append('subject', subject);
-        
-        // Construct HTML Body
-        const wrappedHtmlBody = `
-          <div style="font-family: 'Georgia', serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background-color: #ffffff;">
-            <div style="background-color: #384959; padding: 30px; text-align: center;">
-              <h1 style="color: #ffffff; margin: 0; font-size: 24px; letter-spacing: 2px;">JAADU KI KAAT</h1>
-              <p style="color: #bdddfc; margin: 8px 0 0; font-size: 14px; text-transform: uppercase; letter-spacing: 1px;">Spiritual Sanctuary</p>
-            </div>
-            <div style="padding: 30px; color: #334155;">
-              ${htmlBody}
-              <div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid #e2e8f0; font-size: 12px; color: #94a3b8; text-align: center;">
-                <p>&copy; ${new Date().getFullYear()} Jaadu ki kaat. All rights reserved.</p>
-              </div>
-            </div>
-          </div>
-        `;
-        
-        formData.append('htmlBody', wrappedHtmlBody);
+// Generic "we've received it" acknowledgement sent to whoever just filled out
+// any form on the site — not a status update, just confirmation it arrived.
+export const sendFormConfirmationEmail = async (toEmail: string, fullName?: string) => {
+  const greetingName = fullName && fullName.trim() ? fullName.trim() : 'there';
 
-        try {
-            await fetch(scriptUrl, {
-                method: 'POST',
-                mode: 'no-cors',
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                body: formData.toString()
-            });
-        } catch (error) {
-            console.warn("Error sending custom email to", email, "via Google Script:", error);
-            allSuccess = false;
-        }
+  const htmlBody = `
+    <div style="font-family: 'Georgia', serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background-color: #ffffff;">
+      <div style="background-color: #384959; padding: 30px; text-align: center;">
+        <h1 style="color: #ffffff; margin: 0; font-size: 24px; letter-spacing: 2px;">IMPROVEAURA.COM</h1>
+        <p style="color: #bdddfc; margin: 8px 0 0; font-size: 14px; text-transform: uppercase; letter-spacing: 1px;">Spiritual Sanctuary</p>
+      </div>
+      <div style="padding: 30px; color: #334155;">
+        <p>As-salamu alaykum <strong>${greetingName}</strong>,</p>
+        <p style="line-height: 1.6;">Your request has been received. Thanks for filling out this form — our spiritual team will reach out to you soon.</p>
+        <div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid #e2e8f0; font-size: 12px; color: #94a3b8; text-align: center;">
+          <p>&copy; ${new Date().getFullYear()} Improveaura.com. All rights reserved.</p>
+        </div>
+      </div>
+    </div>
+  `;
+
+  try {
+    const result = await sendCampaignEmail([toEmail], 'Your Request Has Been Received - Improveaura.com', htmlBody, 'Improveaura.com');
+    return result.failedCount === 0;
+  } catch (error) {
+    console.warn('Error sending form confirmation email:', error);
+    return false;
+  }
+};
+
+export const sendCustomEmail = async (
+    recipients: string[],
+    subject: string,
+    htmlBody: string,
+    senderName?: string
+) => {
+    const validRecipients = recipients.map(e => e.trim()).filter(Boolean);
+    if (validRecipients.length === 0) return true;
+
+    // Construct HTML Body
+    const wrappedHtmlBody = `
+      <div style="font-family: 'Georgia', serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background-color: #ffffff;">
+        <div style="background-color: #384959; padding: 30px; text-align: center;">
+          <h1 style="color: #ffffff; margin: 0; font-size: 24px; letter-spacing: 2px;">IMPROVEAURA</h1>
+          <p style="color: #bdddfc; margin: 8px 0 0; font-size: 14px; text-transform: uppercase; letter-spacing: 1px;">Spiritual Sanctuary</p>
+        </div>
+        <div style="padding: 30px; color: #334155;">
+          ${htmlBody}
+          <div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid #e2e8f0; font-size: 12px; color: #94a3b8; text-align: center;">
+            <p>&copy; ${new Date().getFullYear()} Improveaura. All rights reserved.</p>
+          </div>
+        </div>
+      </div>
+    `;
+
+    try {
+        const result = await sendCampaignEmail(validRecipients, subject, wrappedHtmlBody, senderName);
+        return result.failedCount === 0;
+    } catch (error) {
+        console.warn("Error sending custom email via relay:", error);
+        return false;
     }
-    return allSuccess;
 };
 
 export const sendOrderEmail = async (orderData: any) => {
-    const formData = new URLSearchParams();
-    formData.append('action', 'send_email');
-    formData.append('recipient', orderData.email);
-    formData.append('subject', `Order Confirmation #${orderData.orderId}`);
-    
     // Construct HTML Body
     const htmlBody = `
       <div style="font-family: 'Georgia', serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background-color: #ffffff;">
         <div style="background-color: #384959; padding: 30px; text-align: center;">
-          <h1 style="color: #ffffff; margin: 0; font-size: 24px; letter-spacing: 2px;">JAADU KI KAAT</h1>
+          <h1 style="color: #ffffff; margin: 0; font-size: 24px; letter-spacing: 2px;">IMPROVEAURA</h1>
           <p style="color: #bdddfc; margin: 8px 0 0; font-size: 14px; text-transform: uppercase; letter-spacing: 1px;">Spiritual Sanctuary</p>
         </div>
         
@@ -137,25 +180,68 @@ export const sendOrderEmail = async (orderData: any) => {
           
           <div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid #e2e8f0; font-size: 12px; color: #94a3b8; text-align: center;">
             <p>May this bring you Shifa and peace.</p>
-            <p>&copy; ${new Date().getFullYear()} Jaadu ki kaat. All rights reserved.</p>
+            <p>&copy; ${new Date().getFullYear()} Improveaura. All rights reserved.</p>
           </div>
         </div>
       </div>
     `;
-    
-    formData.append('htmlBody', htmlBody);
 
     try {
-        await fetch(scriptUrl, {
-            method: 'POST',
-            mode: 'no-cors',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: formData.toString()
-        });
-        console.log("Email request sent to Google Script");
-        return true;
+        const result = await sendCampaignEmail([orderData.email], `Order Confirmation #${orderData.orderId}`, htmlBody);
+        return result.failedCount === 0;
     } catch (error) {
-        console.warn("Error sending email via Google Script:", error);
+        console.warn("Error sending order email via relay:", error);
+        return false;
+    }
+};
+
+export interface DigitalDownloadItem {
+    name: string;
+    url: string;
+}
+
+export const sendDigitalDownloadEmail = async (
+    toEmail: string,
+    fullName: string,
+    orderId: string,
+    items: DigitalDownloadItem[]
+) => {
+    const itemsHtml = items.map(item => `
+        <div style="margin: 14px 0; padding: 16px; background-color: #f8fafc; border: 1px solid #f1f5f9; border-radius: 8px;">
+          <p style="margin: 0 0 10px; font-weight: bold; color: #384959;">${item.name}</p>
+          <a href="${item.url}" style="display: inline-block; background-color: #384959; color: #ffffff; text-decoration: none; padding: 10px 20px; border-radius: 6px; font-size: 13px; font-weight: bold;">Download File</a>
+        </div>
+    `).join('');
+
+    const htmlBody = `
+      <div style="font-family: 'Georgia', serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background-color: #ffffff;">
+        <div style="background-color: #384959; padding: 30px; text-align: center;">
+          <h1 style="color: #ffffff; margin: 0; font-size: 24px; letter-spacing: 2px;">IMPROVEAURA</h1>
+          <p style="color: #bdddfc; margin: 8px 0 0; font-size: 14px; text-transform: uppercase; letter-spacing: 1px;">Spiritual Sanctuary</p>
+        </div>
+
+        <div style="padding: 30px; color: #334155;">
+          <h2 style="color: #384959; margin-top: 0;">Your Download Is Ready</h2>
+          <p>As-salamu alaykum <strong>${fullName}</strong>,</p>
+          <p>Your payment for Order <strong>#${orderId}</strong> has been confirmed. You can download your digital item(s) below:</p>
+
+          ${itemsHtml}
+
+          <p style="line-height: 1.6; margin-top: 20px;">These links are also available any time from your account under <strong>My Orders</strong>. For security, each download link expires after 7 days — simply revisit My Orders to generate a fresh one.</p>
+
+          <div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid #e2e8f0; font-size: 12px; color: #94a3b8; text-align: center;">
+            <p>May this bring you Shifa and peace.</p>
+            <p>&copy; ${new Date().getFullYear()} Improveaura. All rights reserved.</p>
+          </div>
+        </div>
+      </div>
+    `;
+
+    try {
+        const result = await sendCampaignEmail([toEmail], `Your Download Is Ready - Order #${orderId}`, htmlBody);
+        return result.failedCount === 0;
+    } catch (error) {
+        console.warn("Error sending digital download email via relay:", error);
         return false;
     }
 };

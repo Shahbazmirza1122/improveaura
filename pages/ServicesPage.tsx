@@ -11,6 +11,11 @@ import DynamicSection from '../components/DynamicSection';
 import { supabase } from '../lib/supabase';
 import { getStoredServices, ServiceItem } from '../data/servicesData';
 import { ICON_MAP } from '../components/ServicesManager';
+import { PhoneInput, isPhoneNumberValid } from '../components/PhoneInput';
+import { CountrySelect } from '../components/CountrySelect';
+import { CitySelect } from '../components/CitySelect';
+import { DEFAULT_COUNTRY, CountryCode } from '../data/countryCodes';
+import { SiteLogo } from '../components/SiteLogo';
 
 const ServicesPage: React.FC = () => {
   const { sections: pageSections } = usePageSections('/services');
@@ -57,9 +62,11 @@ const ServicesPage: React.FC = () => {
   const [consultMotherName, setConsultMotherName] = useState("");
   const [consultDob, setConsultDob] = useState("");
   const [consultPhone, setConsultPhone] = useState("");
+  const [consultPhoneCountry, setConsultPhoneCountry] = useState<CountryCode>(DEFAULT_COUNTRY);
+  const [consultPhoneError, setConsultPhoneError] = useState("");
   const [consultEmail, setConsultEmail] = useState("");
   const [consultCity, setConsultCity] = useState("");
-  const [consultCountry, setConsultCountry] = useState("");
+  const [consultCountryObj, setConsultCountryObj] = useState<CountryCode | null>(null);
   const [consultPurpose, setConsultPurpose] = useState("");
   const [consultMessage, setConsultMessage] = useState("");
   const [isConsultSubmitting, setIsConsultSubmitting] = useState(false);
@@ -71,16 +78,24 @@ const ServicesPage: React.FC = () => {
 
   const handleConsultSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (!isPhoneNumberValid(consultPhoneCountry, consultPhone)) {
+      const expected = consultPhoneCountry.lengths.join(" or ");
+      setConsultPhoneError(`Enter a valid ${expected}-digit number for ${consultPhoneCountry.name}.`);
+      return;
+    }
+    setConsultPhoneError("");
+
     setIsConsultSubmitting(true);
 
     const payload = {
       "Full Name": consultName,
       "Mother's Name": consultMotherName,
       "Date of Birth": consultDob,
-      "Phone Number": consultPhone,
+      "Phone Number": `+${consultPhoneCountry.dialCode}${consultPhone}`,
       "Email Address": consultEmail,
       City: consultCity,
-      Country: consultCountry,
+      Country: consultCountryObj?.name || "",
       Purpose: consultPurpose,
       "Requesting Service": consultService,
       Message: consultMessage,
@@ -97,9 +112,11 @@ const ServicesPage: React.FC = () => {
     setConsultMotherName("");
     setConsultDob("");
     setConsultPhone("");
+    setConsultPhoneCountry(DEFAULT_COUNTRY);
+    setConsultPhoneError("");
     setConsultEmail("");
     setConsultCity("");
-    setConsultCountry("");
+    setConsultCountryObj(null);
     setConsultPurpose("");
     setConsultMessage("");
   };
@@ -155,21 +172,21 @@ const ServicesPage: React.FC = () => {
   }, [dynamicServices]);
 
   return (
-    <div className="bg-white min-h-screen pt-[70px] md:pt-[136px] pb-20 relative overflow-hidden">
+    <div className="bg-white min-h-screen  pb-20 relative overflow-hidden">
       {/* Decorative circle on left */}
-      <div className="absolute left-0 top-1/3 w-48 h-96 bg-accent-100/50 rounded-r-full z-0"></div>
+      <div className="absolute left-0 top-1/3 w-48 h-96 bg-[#9e164a]/10 rounded-r-full z-0"></div>
       
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
         
         {/* Header */}
         <div className="text-center mb-24 animate-fade-in pt-12">
-          <span className="text-accent-600 font-bold tracking-[0.4em] uppercase text-xs mb-4 block">Our Services</span>
+          <span className="text-[#9e164a] font-bold tracking-[0.4em] uppercase text-xs mb-4 block">Our Services</span>
           <div className="inline-block relative mb-8">
             <h1 className="text-5xl md:text-7xl font-serif font-bold text-spirit-900 relative z-10">
               Spiritual Solutions
             </h1>
             {/* Decorative underline aligned perfectly under the word "Spiritual" */}
-            <div className="absolute -bottom-4 left-2 w-[4.5em] h-2 bg-accent-500 rounded-full shadow-lg"></div>
+            <div className="absolute -bottom-4 left-2 w-[4.5em] h-2 bg-[#9e164a] rounded-full shadow-lg"></div>
           </div>
           <p className="text-xl text-slate-600 max-w-3xl mx-auto leading-relaxed mt-4 font-light">
             We provide specialized spiritual remedies (Rohani Ilaj) for a wide spectrum of afflictions. 
@@ -187,15 +204,15 @@ const ServicesPage: React.FC = () => {
             >
               <div className="relative w-28 h-28 flex items-center justify-center mb-6">
                 {/* Outer Rotating Solid Border */}
-                <div className="absolute -inset-2 rounded-full border-[3px] border-transparent group-hover:border-accent-500 group-hover:border-t-transparent opacity-0 group-hover:opacity-100 transition-all duration-500 group-hover:animate-[spin_2s_linear_infinite] pointer-events-none"></div>
+                <div className="absolute -inset-2 rounded-full border-[3px] border-transparent group-hover:border-[#9e164a] group-hover:border-t-transparent opacity-0 group-hover:opacity-100 transition-all duration-500 group-hover:animate-[spin_2s_linear_infinite] pointer-events-none"></div>
 
                 {/* Scalable Inner Section */}
                 <div className="absolute inset-0 transition-transform duration-500 group-hover:scale-90 flex items-center justify-center">
                   {/* Middle Static Circle */}
-                  <div className="absolute inset-0 rounded-full border-[3px] border-accent-200 pointer-events-none transition-colors duration-500 group-hover:border-transparent"></div>
+                  <div className="absolute inset-0 rounded-full border-[3px] border-[#9e164a]/30 pointer-events-none transition-colors duration-500 group-hover:border-transparent"></div>
 
                   {/* Inner Circle (Image if provided, otherwise icon; fills on hover) */}
-                  <div className="absolute inset-[3px] rounded-full overflow-hidden flex items-center justify-center bg-transparent group-hover:bg-accent-500 transition-colors duration-500">
+                  <div className="absolute inset-[3px] rounded-full overflow-hidden flex items-center justify-center bg-transparent group-hover:bg-[#9e164a] transition-colors duration-500">
                     {(service as any).imageUrl ? (
                       <img
                         src={(service as any).imageUrl}
@@ -210,7 +227,7 @@ const ServicesPage: React.FC = () => {
               </div>
 
               {/* Title */}
-              <h3 className="text-xl font-bold text-spirit-900 mb-3 group-hover:text-accent-600 transition-colors">
+              <h3 className="text-xl font-bold text-spirit-900 mb-3 group-hover:text-[#9e164a] transition-colors">
                 {service.title}
               </h3>
               
@@ -225,7 +242,7 @@ const ServicesPage: React.FC = () => {
                   e.stopPropagation();
                   openConsultModal(service.title);
                 }}
-                className="mt-auto px-6 py-2.5 rounded-full border border-accent-200 text-spirit-900 font-semibold text-sm transition-all duration-300 hover:bg-accent-500 hover:text-white hover:border-accent-500 group-hover:border-accent-500"
+                className="mt-auto px-6 py-2.5 rounded-full border border-[#9e164a]/30 text-spirit-900 font-semibold text-sm transition-all duration-300 hover:bg-[#9e164a] hover:text-white hover:border-[#9e164a] group-hover:border-[#9e164a]"
               >
                 Request For {service.title}
               </button>
@@ -235,15 +252,15 @@ const ServicesPage: React.FC = () => {
 
         {/* CTA */}
         <div className="bg-spirit-900 rounded-[4rem] p-12 md:p-20 text-center text-white relative overflow-hidden shadow-2xl mx-auto max-w-6xl border border-white/5">
-          <div className="absolute top-0 right-0 w-96 h-96 bg-accent-500 opacity-10 rounded-full blur-[100px] transform translate-x-1/2 -translate-y-1/2"></div>
-          <div className="absolute bottom-0 left-0 w-96 h-96 bg-accent-500 opacity-10 rounded-full blur-[100px] transform -translate-x-1/2 translate-y-1/2"></div>
+          <div className="absolute top-0 right-0 w-96 h-96 bg-[#9e164a] opacity-10 rounded-full blur-[100px] transform translate-x-1/2 -translate-y-1/2"></div>
+          <div className="absolute bottom-0 left-0 w-96 h-96 bg-[#9e164a] opacity-10 rounded-full blur-[100px] transform -translate-x-1/2 translate-y-1/2"></div>
 
           <div className="relative z-10">
             <h2 className="text-4xl md:text-5xl font-serif font-bold mb-8">Unsure which path to choose?</h2>
             <p className="text-slate-300 text-xl mb-12 max-w-2xl mx-auto leading-relaxed font-light">
               Spiritual matters are nuanced and personal. Contact us for a free analysis, and we will listen to your situation with absolute compassion.
             </p>
-            <button onClick={() => openConsultModal("General Inquiry")} className="inline-flex items-center bg-accent-500 text-white font-bold py-5 px-12 rounded-full hover:bg-accent-600 transition transform hover:scale-105 shadow-[0_20px_50px_rgba(16,185,129,0.4)] text-lg group">
+            <button onClick={() => openConsultModal("General Inquiry")} className="inline-flex items-center bg-[#9e164a] text-white font-bold py-5 px-12 rounded-full hover:bg-[#7d1139] transition transform hover:scale-105 shadow-[0_20px_50px_rgba(158,22,74,0.4)] text-lg group">
               <Sparkles className="w-6 h-6 mr-3 text-white group-hover:rotate-12 transition-transform" />
               Book Free Consultation
             </button>
@@ -263,22 +280,29 @@ const ServicesPage: React.FC = () => {
             className="absolute inset-0 bg-spirit-900/90 backdrop-blur-sm"
             onClick={() => setIsConsultModalOpen(false)}
           ></div>
-          <div className="bg-white rounded-3xl w-full max-w-lg relative z-10 shadow-2xl overflow-hidden animate-fade-in-up border border-slate-100 max-h-[90vh] flex flex-col">
-            <div className="bg-spirit-900 px-6 py-4 flex justify-between items-center shrink-0">
-              <div>
-                <h3 className="text-lg font-serif font-bold text-white flex items-center">
-                  <FileText className="w-4 h-4 mr-2 text-accent-500" />{" "}
-                  Consultation Request
-                </h3>
-                {consultService && (
-                  <p className="text-xs text-slate-300 mt-1">
-                    Service: {consultService}
-                  </p>
-                )}
+          <div className="bg-white rounded-3xl w-full max-w-2xl relative z-10 shadow-2xl overflow-hidden animate-fade-in-up border border-slate-100 max-h-[90vh] flex flex-col">
+            <div className="bg-spirit-900 px-6 py-4 flex items-center justify-center relative shrink-0">
+              <div className="flex items-center gap-3">
+                <img
+                  src="/logo.png"
+                  alt="Site Logo"
+                  className="h-9 w-auto shrink-0"
+                />
+                <div className="text-center">
+                  <h3 className="text-lg font-serif font-bold text-white flex items-center justify-center">
+                    <FileText className="w-4 h-4 mr-2 text-[#9e164a]" />{" "}
+                    Consultation Request
+                  </h3>
+                  {consultService && (
+                    <p className="text-xs text-slate-300 mt-1">
+                      Service: {consultService}
+                    </p>
+                  )}
+                </div>
               </div>
               <button
                 onClick={() => setIsConsultModalOpen(false)}
-                className="text-slate-400 hover:text-white transition-colors bg-white/10 hover:bg-white/20 p-1.5 rounded-full"
+                className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white transition-colors bg-white/10 hover:bg-white/20 p-1.5 rounded-full"
               >
                 <X size={18} />
               </button>
@@ -309,13 +333,26 @@ const ServicesPage: React.FC = () => {
                   onChange={(e) => setConsultDob(e.target.value)}
                   className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none text-slate-600"
                 />
-                <input
-                  type="tel"
-                  required
-                  placeholder="Phone Number"
+                <PhoneInput
+                  country={consultPhoneCountry}
                   value={consultPhone}
-                  onChange={(e) => setConsultPhone(e.target.value)}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
+                  onCountryChange={(c) => {
+                    setConsultPhoneCountry(c);
+                    setConsultPhoneError("");
+                  }}
+                  onValueChange={(digits) => {
+                    setConsultPhone(digits);
+                    setConsultPhoneError("");
+                  }}
+                  onBlurValidate={() => {
+                    if (consultPhone && !isPhoneNumberValid(consultPhoneCountry, consultPhone)) {
+                      const expected = consultPhoneCountry.lengths.join(" or ");
+                      setConsultPhoneError(`Enter a valid ${expected}-digit number for ${consultPhoneCountry.name}.`);
+                    }
+                  }}
+                  placeholder="Phone Number"
+                  required
+                  error={consultPhoneError}
                 />
                 <input
                   type="email"
@@ -327,21 +364,18 @@ const ServicesPage: React.FC = () => {
                 />
 
                 <div className="grid grid-cols-2 gap-4">
-                  <input
-                    type="text"
-                    required
-                    placeholder="City"
-                    value={consultCity}
-                    onChange={(e) => setConsultCity(e.target.value)}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
-                  />
-                  <input
-                    type="text"
-                    required
+                  <CountrySelect
+                    value={consultCountryObj}
+                    onChange={setConsultCountryObj}
                     placeholder="Country"
-                    value={consultCountry}
-                    onChange={(e) => setConsultCountry(e.target.value)}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
+                    required
+                  />
+                  <CitySelect
+                    countryIso2={consultCountryObj?.iso2}
+                    value={consultCity}
+                    onChange={setConsultCity}
+                    placeholder="City"
+                    required
                   />
                 </div>
 
@@ -366,7 +400,7 @@ const ServicesPage: React.FC = () => {
                 <button
                   type="submit"
                   disabled={isConsultSubmitting}
-                  className="w-full bg-spirit-900 text-white font-bold py-4 rounded-xl hover:bg-accent-600 transition-colors flex items-center justify-center disabled:opacity-70 disabled:cursor-not-allowed mt-2 shadow-lg"
+                  className="w-full bg-[#9e164a] text-white font-bold py-4 rounded-xl hover:bg-[#7d1139] transition-colors flex items-center justify-center disabled:opacity-70 disabled:cursor-not-allowed mt-2 shadow-lg"
                 >
                   {isConsultSubmitting ? (
                     <div className="w-6 h-6 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
@@ -389,19 +423,26 @@ const ServicesPage: React.FC = () => {
             className="absolute inset-0 bg-spirit-900/60 backdrop-blur-sm"
             onClick={() => setIsSuccessModalOpen(false)}
           ></div>
-          <div className="bg-white rounded-3xl p-8 max-w-sm w-full relative z-10 shadow-2xl text-center animate-scale-in">
+          <div
+            className="bg-white rounded-3xl p-8 max-w-lg w-full relative z-10 shadow-2xl text-center animate-fade-in-up"
+            style={{ animationDuration: '1.4s' }}
+          >
+            <SiteLogo className="h-16 w-56 mx-auto mb-5" />
             <div className="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-6">
               <CheckCircle2 className="w-10 h-10 text-green-500" />
             </div>
             <h3 className="text-2xl font-bold text-spirit-900 mb-2">
               Request Received
             </h3>
-            <p className="text-slate-600 mb-8">
-              We have received your request. A spiritual advisor will contact you soon.
+            <p className="text-black mb-8">
+              Thank you for reaching out. We have received your request, and a spiritual
+              advisor will contact you soon. We have also sent a confirmation email to your
+              inbox — if you don't see it within a few minutes, please check your Spam or
+              Junk folder and kindly mark it as "Not Spam" so our messages reach you directly.
             </p>
             <button
               onClick={() => setIsSuccessModalOpen(false)}
-              className="w-full bg-spirit-900 text-white font-bold py-4 rounded-xl hover:bg-accent-600 transition-colors"
+              className="w-full bg-[#9e164a] text-white font-bold py-4 rounded-xl hover:bg-[#7d1139] transition-colors"
             >
               Continue
             </button>
