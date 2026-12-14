@@ -8,6 +8,7 @@ import { supabase } from '../lib/supabase';
 import { getCoverImageStyle } from '../lib/coverImageCrop';
 import { applySeoMeta } from '../lib/seoMeta';
 import { extractPlainText } from '../lib/seoText';
+import { getBlogPostSlug, getBlogPostUrl } from '../lib/slug';
 
 // --- Dummy Data (Consistent with Blog.tsx but with full content) ---
 const createRichContent = (paragraphs: string[], image?: string, quote?: string) => {
@@ -131,7 +132,9 @@ const dummyOtherPosts: BlogPost[] = [
 
 
 const BlogPostPage: React.FC = () => {
-  const { id } = useParams<{ id: string }>();
+  // Route param is named "slug" (see App.tsx), but a raw post id still
+  // resolves too — see matchesLegacyId below, for old shared "/blog/<uuid>" links.
+  const { slug: id } = useParams<{ slug: string }>();
   const navigate = useNavigate();
   const [post, setPost] = useState<BlogPost | null>(null);
   const [relevantPosts, setRelevantPosts] = useState<BlogPost[]>([]);
@@ -241,7 +244,7 @@ const BlogPostPage: React.FC = () => {
                     let coverCropY: number | undefined;
                     let coverCropWidth: number | undefined;
                     let coverCropHeight: number | undefined;
-                    let slug: string | undefined;
+                    let legacySlug: string | undefined;
                     let seoKeywords: string | undefined;
                     let tags: string[] | undefined;
                     let metaTitle: string | undefined;
@@ -258,7 +261,7 @@ const BlogPostPage: React.FC = () => {
                             if (typeof parsed.coverCropY === "number") coverCropY = parsed.coverCropY;
                             if (typeof parsed.coverCropWidth === "number") coverCropWidth = parsed.coverCropWidth;
                             if (typeof parsed.coverCropHeight === "number") coverCropHeight = parsed.coverCropHeight;
-                            if (typeof parsed.slug === "string") slug = parsed.slug;
+                            if (typeof parsed.slug === "string") legacySlug = parsed.slug;
                             if (typeof parsed.seoKeywords === "string") seoKeywords = parsed.seoKeywords;
                             if (Array.isArray(parsed.tags)) tags = parsed.tags;
                             if (typeof parsed.metaTitle === "string") metaTitle = parsed.metaTitle;
@@ -279,7 +282,9 @@ const BlogPostPage: React.FC = () => {
                         coverCropY,
                         coverCropWidth,
                         coverCropHeight,
-                        slug,
+                        // Real `slug` column wins when set; the JSON-embedded one is only
+                        // a fallback for posts saved before that column existed.
+                        slug: p.slug || legacySlug,
                         seoKeywords,
                         tags,
                         metaTitle,
@@ -297,16 +302,25 @@ const BlogPostPage: React.FC = () => {
         
         const cats = new Set(allPosts.map(p => p.category).filter(Boolean));
         setAllCategories(Array.from(cats).sort());
-        
-        setRecentPosts(allPosts.filter(p => p.id !== id).slice(0, 5));
 
-        const foundPost = allPosts.find(p => p.id === id);
-        
+        // Resolved by slug first (the real, readable URL); a raw id match is
+        // kept as a fallback so older "/blog/<uuid>" links still resolve —
+        // they then get canonicalized to the slug URL below.
+        const matchesSlug = (p: BlogPost) => !!id && getBlogPostSlug(p) === id;
+        const matchesLegacyId = (p: BlogPost) => String(p.id) === String(id);
+        const foundPost = allPosts.find(matchesSlug) || allPosts.find(matchesLegacyId);
+
+        setRecentPosts(allPosts.filter(p => p.id !== foundPost?.id).slice(0, 5));
+
         if (foundPost) {
             setPost(foundPost);
-            
+
+            if (!matchesSlug(foundPost)) {
+                navigate(getBlogPostUrl(foundPost), { replace: true });
+            }
+
             let others: BlogPost[] = [];
-            const published = allPosts.filter(p => p.id !== id);
+            const published = allPosts.filter(p => p.id !== foundPost.id);
 
             if (foundPost.relatedIds && foundPost.relatedIds.length > 0) {
                 others = published.filter(p => foundPost.relatedIds?.includes(p.id));
@@ -605,7 +619,7 @@ const BlogPostPage: React.FC = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
                 {relevantPosts.map((post) => (
                   <Link
-                    to={`/blog/${post.id}`}
+                    to={getBlogPostUrl(post)}
                     key={post.id}
                     className="bg-white rounded-3xl border border-spirit-100 shadow-lg overflow-hidden flex flex-col h-[450px] group animate-fade-in"
                   >
@@ -643,7 +657,7 @@ const BlogPostPage: React.FC = () => {
             <aside className="w-full lg:w-1/4 space-y-8 animate-fade-in sticky top-28">
               <div className="bg-white p-6 rounded-xl shadow-sm border border-spirit-100"><h3 className="text-lg font-serif font-bold text-spirit-900 mb-4">Search Journal</h3><form onSubmit={handleSearch} className="relative"><input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Type to search..." className="w-full pl-4 pr-10 py-3 rounded-lg border border-gray-200 focus:ring-2 focus:ring-spirit-500 outline-none text-sm bg-gray-50 transition-all"/><button type="submit" className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-spirit-600"><Search className="w-5 h-5" /></button></form></div>
               <div className="bg-white p-6 rounded-xl shadow-sm border border-spirit-100"><h3 className="text-lg font-serif font-bold text-spirit-900 mb-4 flex items-center"><FolderOpen className="w-5 h-5 mr-2 text-spirit-600" /> Categories</h3><ul className="space-y-2">{allCategories.length > 0 ? (allCategories.map(cat => (<li key={cat}><Link to={`/blog?category=${cat}`} className="flex items-center justify-between text-gray-600 hover:text-spirit-600 hover:bg-spirit-50 p-2 rounded-lg transition"><span>{cat}</span><ChevronRight className="w-4 h-4 text-gray-300" /></Link></li>))) : (<li className="text-sm text-gray-400 italic">No categories found.</li>)}</ul></div>
-              <div className="bg-white p-6 rounded-xl shadow-sm border border-spirit-100"><h3 className="text-lg font-serif font-bold text-spirit-900 mb-6">Recent Posts</h3><div className="space-y-4">{recentPosts.map(p => (<Link key={p.id} to={`/blog/${p.id}`} className="block group"><h4 className="font-bold text-gray-800 group-hover:text-spirit-600 transition-colors line-clamp-2 leading-snug">{p.title}</h4><span className="text-xs text-gray-400 mt-1 block">{p.date}</span></Link>))}</div></div>
+              <div className="bg-white p-6 rounded-xl shadow-sm border border-spirit-100"><h3 className="text-lg font-serif font-bold text-spirit-900 mb-6">Recent Posts</h3><div className="space-y-4">{recentPosts.map(p => (<Link key={p.id} to={getBlogPostUrl(p)} className="block group"><h4 className="font-bold text-gray-800 group-hover:text-spirit-600 transition-colors line-clamp-2 leading-snug">{p.title}</h4><span className="text-xs text-gray-400 mt-1 block">{p.date}</span></Link>))}</div></div>
             </aside>
           )}
         </div>

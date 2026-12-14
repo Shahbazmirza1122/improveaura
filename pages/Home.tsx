@@ -67,9 +67,11 @@ import SpiritualServicesCards from "../components/SpiritualServicesCards";
 import { OurHappyClients } from "../components/OurHappyClients";
 import { ShopByCategorySection } from "../components/ShopByCategorySection";
 import ProductCard from "../components/ProductCard";
-import { getProductUrl } from "../lib/slug";
+import { getProductUrl, getBlogPostUrl } from "../lib/slug";
 import { useAuth } from "../context/AuthContext";
 import { useWishlist } from "../context/WishlistContext";
+import { getStoreSettings } from "../data/storeSettings";
+import { isHomepageSectionVisible, isHomepageSectionRemoved, getHomepageSectionCssOrder } from "../data/homepageSections";
 
 // Dummy Data for Fallback
 const dummyBlogPosts: BlogPost[] = [
@@ -151,6 +153,34 @@ const Home: React.FC = () => {
   const productScrollRef = useRef<HTMLDivElement>(null);
   const { isAuthenticated } = useAuth();
   const { wishlistIds: wishlist, toggleWishlist: toggleWishlistContext } = useWishlist();
+
+  // Show/hide + display order for the page's built-in sections (Admin > Homepage Layout).
+  const [sectionVisibility, setSectionVisibility] = useState<Record<string, boolean>>(
+    () => getStoreSettings().homepageSections || {}
+  );
+  const [sectionOrder, setSectionOrder] = useState<string[]>(() => getStoreSettings().homepageSectionOrder || []);
+  const [sectionRemoved, setSectionRemoved] = useState<string[]>(() => getStoreSettings().homepageSectionsRemoved || []);
+  useEffect(() => {
+    const handleSettingsUpdate = () => {
+      const settings = getStoreSettings();
+      setSectionVisibility(settings.homepageSections || {});
+      setSectionOrder(settings.homepageSectionOrder || []);
+      setSectionRemoved(settings.homepageSectionsRemoved || []);
+    };
+    window.addEventListener("store_settings_updated", handleSettingsUpdate);
+    window.addEventListener("storage", handleSettingsUpdate);
+    return () => {
+      window.removeEventListener("store_settings_updated", handleSettingsUpdate);
+      window.removeEventListener("storage", handleSettingsUpdate);
+    };
+  }, []);
+  const isSectionVisible = (key: string) =>
+    isHomepageSectionVisible(sectionVisibility, key) && !isHomepageSectionRemoved(sectionRemoved, key);
+  // Reordering is done purely via CSS `order` on a wrapping div (the flex
+  // column set on this page's root element below) rather than moving any
+  // JSX — a section's own internal markup/positioning never has to change
+  // just because its position relative to its siblings did.
+  const sectionStyle = (key: string): React.CSSProperties => ({ order: getHomepageSectionCssOrder(sectionOrder, key) });
 
   // Handle scroll to hash on mount or hash change
   useEffect(() => {
@@ -384,7 +414,11 @@ const Home: React.FC = () => {
   const [consultPhone, setConsultPhone] = useState("");
   const [consultPhoneCountry, setConsultPhoneCountry] = useState<CountryCode>(DEFAULT_COUNTRY);
   const [consultPhoneError, setConsultPhoneError] = useState("");
+  const [consultPhoneConfirm, setConsultPhoneConfirm] = useState("");
+  const [consultPhoneConfirmError, setConsultPhoneConfirmError] = useState("");
   const [consultEmail, setConsultEmail] = useState("");
+  const [consultEmailConfirm, setConsultEmailConfirm] = useState("");
+  const [consultEmailConfirmError, setConsultEmailConfirmError] = useState("");
   const [consultCity, setConsultCity] = useState("");
   const [consultCountryObj, setConsultCountryObj] = useState<CountryCode | null>(null);
   const [consultPurpose, setConsultPurpose] = useState("");
@@ -398,9 +432,13 @@ const Home: React.FC = () => {
   const [istikharaMotherName, setIstikharaMotherName] = useState("");
   const [istikharaDob, setIstikharaDob] = useState("");
   const [istikharaEmail, setIstikharaEmail] = useState("");
+  const [istikharaEmailConfirm, setIstikharaEmailConfirm] = useState("");
+  const [istikharaEmailConfirmError, setIstikharaEmailConfirmError] = useState("");
   const [istikharaPhone, setIstikharaPhone] = useState("");
   const [istikharaPhoneCountry, setIstikharaPhoneCountry] = useState<CountryCode>(DEFAULT_COUNTRY);
   const [istikharaPhoneError, setIstikharaPhoneError] = useState("");
+  const [istikharaPhoneConfirm, setIstikharaPhoneConfirm] = useState("");
+  const [istikharaPhoneConfirmError, setIstikharaPhoneConfirmError] = useState("");
   const [istikharaCity, setIstikharaCity] = useState("");
   const [istikharaCountryObj, setIstikharaCountryObj] = useState<CountryCode | null>(null);
   const [istikharaPurpose, setIstikharaPurpose] = useState("");
@@ -412,9 +450,13 @@ const Home: React.FC = () => {
   const [ismeAzamMotherName, setIsmeAzamMotherName] = useState("");
   const [ismeAzamDob, setIsmeAzamDob] = useState("");
   const [ismeAzamEmail, setIsmeAzamEmail] = useState("");
+  const [ismeAzamEmailConfirm, setIsmeAzamEmailConfirm] = useState("");
+  const [ismeAzamEmailConfirmError, setIsmeAzamEmailConfirmError] = useState("");
   const [ismeAzamPhone, setIsmeAzamPhone] = useState("");
   const [ismeAzamPhoneCountry, setIsmeAzamPhoneCountry] = useState<CountryCode>(DEFAULT_COUNTRY);
   const [ismeAzamPhoneError, setIsmeAzamPhoneError] = useState("");
+  const [ismeAzamPhoneConfirm, setIsmeAzamPhoneConfirm] = useState("");
+  const [ismeAzamPhoneConfirmError, setIsmeAzamPhoneConfirmError] = useState("");
   const [ismeAzamCity, setIsmeAzamCity] = useState("");
   const [ismeAzamCountryObj, setIsmeAzamCountryObj] = useState<CountryCode | null>(null);
   const [ismeAzamPurpose, setIsmeAzamPurpose] = useState("");
@@ -432,9 +474,13 @@ const Home: React.FC = () => {
   const [prayerRequestMotherName, setPrayerRequestMotherName] = useState("");
   const [prayerRequestDob, setPrayerRequestDob] = useState("");
   const [prayerRequestEmail, setPrayerRequestEmail] = useState("");
+  const [prayerRequestEmailConfirm, setPrayerRequestEmailConfirm] = useState("");
+  const [prayerRequestEmailConfirmError, setPrayerRequestEmailConfirmError] = useState("");
   const [prayerRequestPhone, setPrayerRequestPhone] = useState("");
   const [prayerRequestPhoneCountry, setPrayerRequestPhoneCountry] = useState<CountryCode>(DEFAULT_COUNTRY);
   const [prayerRequestPhoneError, setPrayerRequestPhoneError] = useState("");
+  const [prayerRequestPhoneConfirm, setPrayerRequestPhoneConfirm] = useState("");
+  const [prayerRequestPhoneConfirmError, setPrayerRequestPhoneConfirmError] = useState("");
   const [prayerRequestCity, setPrayerRequestCity] = useState("");
   const [prayerRequestCountryObj, setPrayerRequestCountryObj] = useState<CountryCode | null>(null);
   const [prayerRequestPurpose, setPrayerRequestPurpose] = useState("");
@@ -524,6 +570,32 @@ const Home: React.FC = () => {
     setIsConsultModalOpen(true);
   };
 
+  // Blank-slate the form every time it's opened, so leftover text from a
+  // previous visit (or one the user abandoned without submitting) never
+  // shows up looking like it "auto-filled" itself.
+  const resetConsultFields = () => {
+    setConsultName("");
+    setConsultMotherName("");
+    setConsultDob("");
+    setConsultPhone("");
+    setConsultPhoneCountry(DEFAULT_COUNTRY);
+    setConsultPhoneError("");
+    setConsultPhoneConfirm("");
+    setConsultPhoneConfirmError("");
+    setConsultEmail("");
+    setConsultEmailConfirm("");
+    setConsultEmailConfirmError("");
+    setConsultCity("");
+    setConsultCountryObj(null);
+    setConsultPurpose("");
+    setConsultMessage("");
+  };
+
+  useEffect(() => {
+    if (isConsultModalOpen) resetConsultFields();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isConsultModalOpen]);
+
   const handleConsultSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -533,6 +605,18 @@ const Home: React.FC = () => {
       return;
     }
     setConsultPhoneError("");
+
+    if (consultPhone !== consultPhoneConfirm) {
+      setConsultPhoneConfirmError("Phone numbers do not match.");
+      return;
+    }
+    setConsultPhoneConfirmError("");
+
+    if (consultEmail.trim().toLowerCase() !== consultEmailConfirm.trim().toLowerCase()) {
+      setConsultEmailConfirmError("Email addresses do not match.");
+      return;
+    }
+    setConsultEmailConfirmError("");
 
     setIsConsultSubmitting(true);
 
@@ -561,19 +645,31 @@ const Home: React.FC = () => {
     setIsConsultModalOpen(false);
     setIsSuccessModalOpen(true);
 
-    // Reset fields
-    setConsultName("");
-    setConsultMotherName("");
-    setConsultDob("");
-    setConsultPhone("");
-    setConsultPhoneCountry(DEFAULT_COUNTRY);
-    setConsultPhoneError("");
-    setConsultEmail("");
-    setConsultCity("");
-    setConsultCountryObj(null);
-    setConsultPurpose("");
-    setConsultMessage("");
+    resetConsultFields();
   };
+
+  const resetIstikharaFields = () => {
+    setIstikharaName("");
+    setIstikharaMotherName("");
+    setIstikharaDob("");
+    setIstikharaEmail("");
+    setIstikharaEmailConfirm("");
+    setIstikharaEmailConfirmError("");
+    setIstikharaPhone("");
+    setIstikharaPhoneCountry(DEFAULT_COUNTRY);
+    setIstikharaPhoneError("");
+    setIstikharaPhoneConfirm("");
+    setIstikharaPhoneConfirmError("");
+    setIstikharaCity("");
+    setIstikharaCountryObj(null);
+    setIstikharaPurpose("");
+    setIstikharaMessage("");
+  };
+
+  useEffect(() => {
+    if (isIstikharaModalOpen) resetIstikharaFields();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isIstikharaModalOpen]);
 
   // Istikhara Handler
   const handleIstikharaSubmit = async (e: React.FormEvent) => {
@@ -585,6 +681,18 @@ const Home: React.FC = () => {
       return;
     }
     setIstikharaPhoneError("");
+
+    if (istikharaPhone !== istikharaPhoneConfirm) {
+      setIstikharaPhoneConfirmError("Phone numbers do not match.");
+      return;
+    }
+    setIstikharaPhoneConfirmError("");
+
+    if (istikharaEmail.trim().toLowerCase() !== istikharaEmailConfirm.trim().toLowerCase()) {
+      setIstikharaEmailConfirmError("Email addresses do not match.");
+      return;
+    }
+    setIstikharaEmailConfirmError("");
 
     setIsConsultSubmitting(true);
 
@@ -604,18 +712,31 @@ const Home: React.FC = () => {
     setIsIstikharaModalOpen(false);
     setIsSuccessModalOpen(true);
 
-    setIstikharaName("");
-    setIstikharaMotherName("");
-    setIstikharaDob("");
-    setIstikharaEmail("");
-    setIstikharaPhone("");
-    setIstikharaPhoneCountry(DEFAULT_COUNTRY);
-    setIstikharaPhoneError("");
-    setIstikharaCity("");
-    setIstikharaCountryObj(null);
-    setIstikharaPurpose("");
-    setIstikharaMessage("");
+    resetIstikharaFields();
   };
+
+  const resetIsmeAzamFields = () => {
+    setIsmeAzamName("");
+    setIsmeAzamMotherName("");
+    setIsmeAzamDob("");
+    setIsmeAzamEmail("");
+    setIsmeAzamEmailConfirm("");
+    setIsmeAzamEmailConfirmError("");
+    setIsmeAzamPhone("");
+    setIsmeAzamPhoneCountry(DEFAULT_COUNTRY);
+    setIsmeAzamPhoneError("");
+    setIsmeAzamPhoneConfirm("");
+    setIsmeAzamPhoneConfirmError("");
+    setIsmeAzamCity("");
+    setIsmeAzamCountryObj(null);
+    setIsmeAzamPurpose("");
+    setIsmeAzamMessage("");
+  };
+
+  useEffect(() => {
+    if (isIsmeAzamModalOpen) resetIsmeAzamFields();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isIsmeAzamModalOpen]);
 
   // Ism-e-Azam Handler
   const handleIsmeAzamSubmit = async (e: React.FormEvent) => {
@@ -627,6 +748,18 @@ const Home: React.FC = () => {
       return;
     }
     setIsmeAzamPhoneError("");
+
+    if (ismeAzamPhone !== ismeAzamPhoneConfirm) {
+      setIsmeAzamPhoneConfirmError("Phone numbers do not match.");
+      return;
+    }
+    setIsmeAzamPhoneConfirmError("");
+
+    if (ismeAzamEmail.trim().toLowerCase() !== ismeAzamEmailConfirm.trim().toLowerCase()) {
+      setIsmeAzamEmailConfirmError("Email addresses do not match.");
+      return;
+    }
+    setIsmeAzamEmailConfirmError("");
 
     setIsConsultSubmitting(true);
 
@@ -646,17 +779,7 @@ const Home: React.FC = () => {
     setIsIsmeAzamModalOpen(false);
     setIsSuccessModalOpen(true);
 
-    setIsmeAzamName("");
-    setIsmeAzamMotherName("");
-    setIsmeAzamDob("");
-    setIsmeAzamEmail("");
-    setIsmeAzamPhone("");
-    setIsmeAzamPhoneCountry(DEFAULT_COUNTRY);
-    setIsmeAzamPhoneError("");
-    setIsmeAzamCity("");
-    setIsmeAzamCountryObj(null);
-    setIsmeAzamPurpose("");
-    setIsmeAzamMessage("");
+    resetIsmeAzamFields();
   };
 
   // Opens the Prayer Request modal with the given radio choice pre-selected
@@ -664,6 +787,32 @@ const Home: React.FC = () => {
     setPrayerRequestType(type);
     setIsPrayerRequestModalOpen(true);
   };
+
+  // Doesn't touch prayerRequestType — openPrayerRequestModal already set it
+  // for this open, and the reset-on-open effect below must not clobber it.
+  const resetPrayerRequestFields = () => {
+    setPrayerRequestName("");
+    setPrayerRequestMotherName("");
+    setPrayerRequestDob("");
+    setPrayerRequestEmail("");
+    setPrayerRequestEmailConfirm("");
+    setPrayerRequestEmailConfirmError("");
+    setPrayerRequestPhone("");
+    setPrayerRequestPhoneCountry(DEFAULT_COUNTRY);
+    setPrayerRequestPhoneError("");
+    setPrayerRequestPhoneConfirm("");
+    setPrayerRequestPhoneConfirmError("");
+    setPrayerRequestCity("");
+    setPrayerRequestCountryObj(null);
+    setPrayerRequestPurpose("");
+    setPrayerRequestDeceasedName("");
+    setPrayerRequestDeceasedParentName("");
+  };
+
+  useEffect(() => {
+    if (isPrayerRequestModalOpen) resetPrayerRequestFields();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPrayerRequestModalOpen]);
 
   // Prayer Request Handler
   const handlePrayerRequestSubmit = async (e: React.FormEvent) => {
@@ -675,6 +824,18 @@ const Home: React.FC = () => {
       return;
     }
     setPrayerRequestPhoneError("");
+
+    if (prayerRequestPhone !== prayerRequestPhoneConfirm) {
+      setPrayerRequestPhoneConfirmError("WhatsApp numbers do not match.");
+      return;
+    }
+    setPrayerRequestPhoneConfirmError("");
+
+    if (prayerRequestEmail.trim().toLowerCase() !== prayerRequestEmailConfirm.trim().toLowerCase()) {
+      setPrayerRequestEmailConfirmError("Email addresses do not match.");
+      return;
+    }
+    setPrayerRequestEmailConfirmError("");
 
     setIsConsultSubmitting(true);
 
@@ -742,18 +903,7 @@ const Home: React.FC = () => {
     setIsSuccessModalOpen(true);
 
     setPrayerRequestType("self");
-    setPrayerRequestName("");
-    setPrayerRequestMotherName("");
-    setPrayerRequestDob("");
-    setPrayerRequestEmail("");
-    setPrayerRequestPhone("");
-    setPrayerRequestPhoneCountry(DEFAULT_COUNTRY);
-    setPrayerRequestPhoneError("");
-    setPrayerRequestCity("");
-    setPrayerRequestCountryObj(null);
-    setPrayerRequestPurpose("");
-    setPrayerRequestDeceasedName("");
-    setPrayerRequestDeceasedParentName("");
+    resetPrayerRequestFields();
   };
 
   // General Contact Handler
@@ -792,8 +942,10 @@ const Home: React.FC = () => {
   const activeSlides = bannerSlides.length > 0 ? bannerSlides : slides;
 
   return (
-    <div className="w-full overflow-x-hidden relative bg-white">
+    <div className="w-full overflow-x-hidden relative bg-white flex flex-col">
       {/* Hero Section */}
+      <div style={sectionStyle("hero")}>
+      {isSectionVisible("hero") && (
       <section
         id="top"
         style={{ backgroundColor: '#000000' }}
@@ -1019,6 +1171,8 @@ const Home: React.FC = () => {
           )
         })}
       </section>
+      )}
+      </div>
 
       {/* Wrapper is the positioning anchor for the quick-action box below:
           its top edge is exactly the seam between the hero banner (above,
@@ -1028,6 +1182,8 @@ const Home: React.FC = () => {
           percentage resolves against the box's OWN rendered height, so this
           centers it exactly on the seam (half over the banner, half over the
           slider) at every breakpoint, with no hand-tuned margin guesswork. */}
+      <div style={sectionStyle("quickActionsAndBanner")}>
+      {isSectionVisible("quickActionsAndBanner") && (
       <div className="relative">
         <IslamicQuickActionBar />
 
@@ -1036,11 +1192,17 @@ const Home: React.FC = () => {
             side padding), the same way the hero itself is full-bleed. */}
         <HomeBannerSection />
       </div>
+      )}
+      </div>
 
       {/* Spiritual Services Section: Istikhara, Dua, Ism-e-Azam */}
-      <SpiritualServicesCards />
+      <div style={sectionStyle("spiritualServicesCards")}>
+      {isSectionVisible("spiritualServicesCards") && <SpiritualServicesCards />}
+      </div>
 
       {/* Product Carousel Section */}
+      <div style={sectionStyle("productCarousel")}>
+      {isSectionVisible("productCarousel") && (
       <section className="pt-20 pb-10 bg-spirit-50 relative border-b border-spirit-100 w-full">
         <div className="w-full max-w-[1700px] 2xl:max-w-[1850px] mx-auto px-4 sm:px-8 lg:px-12 2xl:px-16">
           {/* Header */}
@@ -1098,16 +1260,24 @@ const Home: React.FC = () => {
 
         </div>
       </section>
+      )}
+      </div>
 
       {/* Shop By Category: Best Sellers / New Arrivals / Top Rated / On Sale */}
+      <div style={sectionStyle("shopByCategory")}>
+      {isSectionVisible("shopByCategory") && (
       <ShopByCategorySection
         products={productsList}
         loading={productsLoading}
         wishlist={wishlist}
         onToggleWishlist={toggleWishlist}
       />
+      )}
+      </div>
 
       {/* Spiritual Solutions (Services) Section */}
+      <div style={sectionStyle("servicesSection")}>
+      {isSectionVisible("servicesSection") && (
       <section id="services" className="py-16 lg:py-24 bg-black relative overflow-hidden w-full">
         {/* Subtle decorative glow */}
         <div className="absolute left-0 top-1/2 -translate-y-1/2 w-72 h-96 bg-[#9e164a]/5 rounded-r-full blur-3xl pointer-events-none"></div>
@@ -1244,11 +1414,17 @@ const Home: React.FC = () => {
           </div>
         </div>
       </section>
+      )}
+      </div>
 
       {/* Our Happy Clients Section (Design based on reference layout with sanctuary emerald color scheme) */}
-      <OurHappyClients onOpenConsult={openConsultModal} />
+      <div style={sectionStyle("happyClients")}>
+      {isSectionVisible("happyClients") && <OurHappyClients onOpenConsult={openConsultModal} />}
+      </div>
 
       {/* About Section */}
+      <div style={sectionStyle("about")}>
+      {isSectionVisible("about") && (
       <section id="about" className="py-24 lg:py-32 bg-white w-full">
         <div className="w-full max-w-[1700px] 2xl:max-w-[1850px] mx-auto px-4 sm:px-8 lg:px-12 2xl:px-16 grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-20 items-center">
           <div className="relative group/aboutImg ml-4 md:ml-6 mb-12 md:mb-0 mr-4 md:mr-8">
@@ -1300,8 +1476,12 @@ const Home: React.FC = () => {
           </div>
         </div>
       </section>
+      )}
+      </div>
 
       {/* Collective Prayer Section — Compact, Cinematic & Professional */}
+      <div style={sectionStyle("collectivePrayer")}>
+      {isSectionVisible("collectivePrayer") && (
       <section className="py-12 sm:py-16 md:py-20 relative overflow-hidden bg-slate-950 w-full border-y border-spirit-800/40">
         {/* Background Image & Vignette */}
         <div className="absolute inset-0 z-0">
@@ -1362,8 +1542,12 @@ const Home: React.FC = () => {
           </div>
         </div>
       </section>
+      )}
+      </div>
 
       {/* Divine Guidance & Why Choose Us Section */}
+      <div style={sectionStyle("whyChooseUs")}>
+      {isSectionVisible("whyChooseUs") && (
       <section className="py-12 lg:py-16 bg-[#FAF8F5] relative overflow-hidden w-full">
         <div className="absolute top-0 right-0 w-80 h-80 bg-accent-50/60 rounded-full blur-3xl opacity-60 -translate-y-1/2 translate-x-1/2 pointer-events-none"></div>
         <div className="absolute bottom-0 left-0 w-80 h-80 bg-spirit-100/40 rounded-full blur-3xl opacity-60 translate-y-1/2 -translate-x-1/2 pointer-events-none"></div>
@@ -1466,8 +1650,12 @@ const Home: React.FC = () => {
           </div>
         </div>
       </section>
+      )}
+      </div>
 
       {/* Get Ism-e-Azam Section — Balanced, Modern & Professional */}
+      <div style={sectionStyle("ismEAzam")}>
+      {isSectionVisible("ismEAzam") && (
       <section className="py-12 sm:py-16 lg:py-20 bg-slate-50 relative overflow-hidden w-full border-t border-slate-200/60">
         {/* Soft background ambient light */}
         <div className="absolute top-1/2 left-0 w-96 h-96 bg-accent-500/5 rounded-full blur-3xl pointer-events-none -translate-y-1/2" />
@@ -1574,9 +1762,12 @@ const Home: React.FC = () => {
           </div>
         </div>
       </section>
+      )}
+      </div>
 
       {/* NEW: Blog Carousel Section */}
-      {allPosts.length > 0 && blogSections.length > 0 ? (
+      <div style={sectionStyle("blogCarousel")}>
+      {isSectionVisible("blogCarousel") && (allPosts.length > 0 && blogSections.length > 0 ? (
         <div className="py-20 bg-white border-t border-slate-50 overflow-hidden px-4 sm:px-8 lg:px-12 2xl:px-16 w-full">
           <div className="w-full max-w-[1700px] 2xl:max-w-[1850px] mx-auto">
             <BlogSectionsRenderer sections={blogSections} allPosts={allPosts} />
@@ -1618,7 +1809,7 @@ const Home: React.FC = () => {
                       {post.excerpt}
                     </p>
                     <Link
-                      to={`/blog/${post.id}`}
+                      to={getBlogPostUrl(post)}
                       className="w-full bg-spirit-50 text-spirit-900 font-bold py-3 rounded-xl hover:bg-spirit-900 hover:text-white transition-colors flex items-center justify-center gap-2 text-sm mt-auto group/btn"
                     >
                       <Book size={16} /> <span>Read Article</span>{" "}
@@ -1638,9 +1829,12 @@ const Home: React.FC = () => {
             )}
           </div>
         </section>
-      ) : null}
+      ) : null)}
+      </div>
 
       {/* Seek the Light — Full Width Section */}
+      <div style={sectionStyle("newsletterCta")}>
+      {isSectionVisible("newsletterCta") && (
       <section id="contact" className="bg-gradient-to-r from-spirit-900 to-[#45091f] border-t border-spirit-800 w-full">
         <div className="w-full flex flex-col lg:flex-row items-stretch">
           {/* Left: Text */}
@@ -1694,16 +1888,22 @@ const Home: React.FC = () => {
           </div>
         </div>
       </section>
+      )}
+      </div>
 
+      {/* Dynamic Sections from Elementor Builder (Admin > Sections, targeted at Home "/") */}
+      {pageSections.map((sec) => (
+        <DynamicSection key={sec.id} section={sec} />
+      ))}
 
       {/* Consultation Modal */}
       {isConsultModalOpen && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center px-4 animate-fade-in overflow-hidden">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center px-4 py-6 animate-fade-in overflow-hidden">
           <div
             className="absolute inset-0 bg-spirit-900/90 backdrop-blur-sm"
             onClick={() => setIsConsultModalOpen(false)}
           ></div>
-          <div className="bg-white rounded-3xl w-full max-w-2xl relative z-10 shadow-2xl overflow-hidden animate-fade-in-up border border-slate-100 max-h-[90vh] flex flex-col">
+          <div className="bg-white rounded-3xl w-full max-w-2xl relative z-10 shadow-2xl overflow-hidden animate-fade-in-up border border-slate-100 max-h-[85vh] flex flex-col">
             <div className="bg-spirit-900 px-6 py-4 flex items-center justify-center relative shrink-0">
               <div className="flex items-center gap-3">
                 <img
@@ -1731,54 +1931,87 @@ const Home: React.FC = () => {
               </button>
             </div>
             <div className="p-6 overflow-y-auto custom-scrollbar">
-              <form onSubmit={handleConsultSubmit} className="space-y-4">
-                <input
-                  type="text"
-                  required
-                  placeholder="Full Name"
-                  value={consultName}
-                  onChange={(e) => setConsultName(e.target.value)}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
-                />
-                <input
-                  type="text"
-                  required
-                  placeholder="Mother's Name"
-                  value={consultMotherName}
-                  onChange={(e) => setConsultMotherName(e.target.value)}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
-                />
-                <input
-                  type="date"
-                  required
-                  placeholder="Date of Birth"
-                  value={consultDob}
-                  onChange={(e) => setConsultDob(e.target.value)}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none text-slate-600"
-                />
-                <PhoneInput
-                  country={consultPhoneCountry}
-                  value={consultPhone}
-                  onCountryChange={(c) => { setConsultPhoneCountry(c); setConsultPhoneError(""); }}
-                  onValueChange={(digits) => { setConsultPhone(digits); setConsultPhoneError(""); }}
-                  onBlurValidate={() => {
-                    if (consultPhone && !isPhoneNumberValid(consultPhoneCountry, consultPhone)) {
-                      const expected = consultPhoneCountry.lengths.join(" or ");
-                      setConsultPhoneError(`Enter a valid ${expected}-digit number for ${consultPhoneCountry.name}.`);
-                    }
-                  }}
-                  placeholder="Phone Number"
-                  required
-                  error={consultPhoneError}
-                />
-                <input
-                  type="email"
-                  required
-                  placeholder="Email Address"
-                  value={consultEmail}
-                  onChange={(e) => setConsultEmail(e.target.value)}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
-                />
+              <form onSubmit={handleConsultSubmit} className="space-y-3" autoComplete="off">
+                <div className="grid grid-cols-2 gap-4">
+                  <input
+                    type="text"
+                    required
+                    placeholder="Full Name"
+                    value={consultName}
+                    onChange={(e) => setConsultName(e.target.value)}
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none"
+                  />
+                  <input
+                    type="text"
+                    required
+                    placeholder="Mother's Name"
+                    value={consultMotherName}
+                    onChange={(e) => setConsultMotherName(e.target.value)}
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <PhoneInput
+                    country={consultPhoneCountry}
+                    value={consultPhone}
+                    onCountryChange={(c) => { setConsultPhoneCountry(c); setConsultPhoneError(""); }}
+                    onValueChange={(digits) => { setConsultPhone(digits); setConsultPhoneError(""); }}
+                    onBlurValidate={() => {
+                      if (consultPhone && !isPhoneNumberValid(consultPhoneCountry, consultPhone)) {
+                        const expected = consultPhoneCountry.lengths.join(" or ");
+                        setConsultPhoneError(`Enter a valid ${expected}-digit number for ${consultPhoneCountry.name}.`);
+                      }
+                    }}
+                    placeholder="Phone Number"
+                    required
+                    dense
+                    error={consultPhoneError}
+                  />
+                  <div>
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      required
+                      autoComplete="off"
+                      placeholder="Re-enter Phone Number"
+                      value={consultPhoneConfirm}
+                      onChange={(e) => { setConsultPhoneConfirm(e.target.value.replace(/\D/g, '')); setConsultPhoneConfirmError(""); }}
+                      onPaste={(e) => { e.preventDefault(); setConsultPhoneConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      onCopy={(e) => { e.preventDefault(); setConsultPhoneConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      onCut={(e) => { e.preventDefault(); setConsultPhoneConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      onDrop={(e) => { e.preventDefault(); setConsultPhoneConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      className={`w-full px-4 py-2.5 bg-slate-50 border ${consultPhoneConfirmError ? 'border-red-400' : 'border-slate-200'} rounded-xl outline-none`}
+                    />
+                    {consultPhoneConfirmError && <p className="mt-1.5 text-xs text-red-500 font-medium">{consultPhoneConfirmError}</p>}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <input
+                    type="email"
+                    required
+                    placeholder="Email Address"
+                    value={consultEmail}
+                    onChange={(e) => setConsultEmail(e.target.value)}
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none"
+                  />
+                  <div>
+                    <input
+                      type="email"
+                      required
+                      autoComplete="off"
+                      placeholder="Re-enter Email Address"
+                      value={consultEmailConfirm}
+                      onChange={(e) => { setConsultEmailConfirm(e.target.value); setConsultEmailConfirmError(""); }}
+                      onPaste={(e) => { e.preventDefault(); setConsultEmailConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      onCopy={(e) => { e.preventDefault(); setConsultEmailConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      onCut={(e) => { e.preventDefault(); setConsultEmailConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      onDrop={(e) => { e.preventDefault(); setConsultEmailConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      className={`w-full px-4 py-2.5 bg-slate-50 border ${consultEmailConfirmError ? 'border-red-400' : 'border-slate-200'} rounded-xl outline-none`}
+                    />
+                    {consultEmailConfirmError && <p className="mt-1.5 text-xs text-red-500 font-medium">{consultEmailConfirmError}</p>}
+                  </div>
+                </div>
 
                 <div className="grid grid-cols-2 gap-4">
                   <CountrySelect
@@ -1786,6 +2019,7 @@ const Home: React.FC = () => {
                     onChange={setConsultCountryObj}
                     placeholder="Country"
                     required
+                    dense
                   />
                   <CitySelect
                     countryIso2={consultCountryObj?.iso2}
@@ -1793,25 +2027,36 @@ const Home: React.FC = () => {
                     onChange={setConsultCity}
                     placeholder="City"
                     required
+                    dense
                   />
                 </div>
 
-                <input
-                  type="text"
-                  required
-                  placeholder="Purpose of Consultation"
-                  value={consultPurpose}
-                  onChange={(e) => setConsultPurpose(e.target.value)}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
-                />
+                <div className="grid grid-cols-2 gap-4">
+                  <input
+                    type="date"
+                    required
+                    placeholder="Date of Birth"
+                    value={consultDob}
+                    onChange={(e) => setConsultDob(e.target.value)}
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none text-slate-600"
+                  />
+                  <input
+                    type="text"
+                    required
+                    placeholder="Purpose of Consultation"
+                    value={consultPurpose}
+                    onChange={(e) => setConsultPurpose(e.target.value)}
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none"
+                  />
+                </div>
 
                 <textarea
                   required
-                  rows={4}
+                  rows={3}
                   placeholder="Detailed Message / Situation..."
                   value={consultMessage}
                   onChange={(e) => setConsultMessage(e.target.value)}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none resize-none"
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none resize-none"
                 ></textarea>
 
                 <button
@@ -1866,12 +2111,12 @@ const Home: React.FC = () => {
 
       {/* Istikhara, Ism-e-Azam, Prayer, Contact Modals */}
       {isIstikharaModalOpen && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center px-4 animate-fade-in overflow-hidden">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center px-4 py-6 animate-fade-in overflow-hidden">
           <div
             className="absolute inset-0 bg-spirit-900/90 backdrop-blur-sm"
             onClick={() => setIsIstikharaModalOpen(false)}
           ></div>
-          <div className="bg-white rounded-3xl w-full max-w-2xl relative z-10 shadow-xl border border-slate-100 max-h-[90vh] flex flex-col">
+          <div className="bg-white rounded-3xl w-full max-w-2xl relative z-10 shadow-xl border border-slate-100 max-h-[85vh] flex flex-col">
             <div className="bg-spirit-900 px-6 py-4 flex items-center justify-center relative shrink-0 rounded-t-3xl">
               <div className="flex items-center gap-3">
                 <img
@@ -1891,29 +2136,23 @@ const Home: React.FC = () => {
               </button>
             </div>
             <div className="p-6 overflow-y-auto custom-scrollbar">
-              <form onSubmit={handleIstikharaSubmit} className="space-y-4">
-                <input
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-accent-500 transition"
-                  placeholder="Full Name"
-                  value={istikharaName}
-                  onChange={(e) => setIstikharaName(e.target.value)}
-                  required
-                />
-                <input
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-accent-500 transition"
-                  placeholder="Mother's Name"
-                  value={istikharaMotherName}
-                  onChange={(e) => setIstikharaMotherName(e.target.value)}
-                  required
-                />
-                <input
-                  type="date"
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none text-slate-500 focus:ring-2 focus:ring-accent-500 transition"
-                  placeholder="Date of Birth"
-                  value={istikharaDob}
-                  onChange={(e) => setIstikharaDob(e.target.value)}
-                  required
-                />
+              <form onSubmit={handleIstikharaSubmit} className="space-y-3" autoComplete="off">
+                <div className="grid grid-cols-2 gap-4">
+                  <input
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-accent-500 transition"
+                    placeholder="Full Name"
+                    value={istikharaName}
+                    onChange={(e) => setIstikharaName(e.target.value)}
+                    required
+                  />
+                  <input
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-accent-500 transition"
+                    placeholder="Mother's Name"
+                    value={istikharaMotherName}
+                    onChange={(e) => setIstikharaMotherName(e.target.value)}
+                    required
+                  />
+                </div>
                 <div className="grid grid-cols-2 gap-4">
                   <PhoneInput
                     country={istikharaPhoneCountry}
@@ -1928,16 +2167,52 @@ const Home: React.FC = () => {
                     }}
                     placeholder="Phone Number"
                     required
+                    dense
                     error={istikharaPhoneError}
                   />
+                  <div>
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      placeholder="Re-enter Phone Number"
+                      value={istikharaPhoneConfirm}
+                      onChange={(e) => { setIstikharaPhoneConfirm(e.target.value.replace(/\D/g, '')); setIstikharaPhoneConfirmError(""); }}
+                      onPaste={(e) => { e.preventDefault(); setIstikharaPhoneConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      onCopy={(e) => { e.preventDefault(); setIstikharaPhoneConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      onCut={(e) => { e.preventDefault(); setIstikharaPhoneConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      onDrop={(e) => { e.preventDefault(); setIstikharaPhoneConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      required
+                      className={`w-full px-4 py-2.5 bg-slate-50 border ${istikharaPhoneConfirmError ? 'border-red-400' : 'border-slate-200'} rounded-xl outline-none focus:ring-2 focus:ring-accent-500 transition`}
+                    />
+                    {istikharaPhoneConfirmError && <p className="mt-1.5 text-xs text-red-500 font-medium">{istikharaPhoneConfirmError}</p>}
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
                   <input
                     type="email"
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-accent-500 transition"
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-accent-500 transition"
                     placeholder="Email"
                     value={istikharaEmail}
                     onChange={(e) => setIstikharaEmail(e.target.value)}
                     required
                   />
+                  <div>
+                    <input
+                      type="email"
+                      autoComplete="off"
+                      placeholder="Re-enter Email"
+                      value={istikharaEmailConfirm}
+                      onChange={(e) => { setIstikharaEmailConfirm(e.target.value); setIstikharaEmailConfirmError(""); }}
+                      onPaste={(e) => { e.preventDefault(); setIstikharaEmailConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      onCopy={(e) => { e.preventDefault(); setIstikharaEmailConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      onCut={(e) => { e.preventDefault(); setIstikharaEmailConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      onDrop={(e) => { e.preventDefault(); setIstikharaEmailConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      required
+                      className={`w-full px-4 py-2.5 bg-slate-50 border ${istikharaEmailConfirmError ? 'border-red-400' : 'border-slate-200'} rounded-xl outline-none focus:ring-2 focus:ring-accent-500 transition`}
+                    />
+                    {istikharaEmailConfirmError && <p className="mt-1.5 text-xs text-red-500 font-medium">{istikharaEmailConfirmError}</p>}
+                  </div>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <CountrySelect
@@ -1945,6 +2220,7 @@ const Home: React.FC = () => {
                     onChange={setIstikharaCountryObj}
                     placeholder="Country"
                     required
+                    dense
                   />
                   <CitySelect
                     countryIso2={istikharaCountryObj?.iso2}
@@ -1952,17 +2228,28 @@ const Home: React.FC = () => {
                     onChange={setIstikharaCity}
                     placeholder="City"
                     required
+                    dense
                   />
                 </div>
-                <input
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-accent-500 transition"
-                  placeholder="Purpose (e.g. Marriage, Business)"
-                  value={istikharaPurpose}
-                  onChange={(e) => setIstikharaPurpose(e.target.value)}
-                  required
-                />
+                <div className="grid grid-cols-2 gap-4">
+                  <input
+                    type="date"
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none text-slate-500 focus:ring-2 focus:ring-accent-500 transition"
+                    placeholder="Date of Birth"
+                    value={istikharaDob}
+                    onChange={(e) => setIstikharaDob(e.target.value)}
+                    required
+                  />
+                  <input
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-accent-500 transition"
+                    placeholder="Purpose (e.g. Marriage, Business)"
+                    value={istikharaPurpose}
+                    onChange={(e) => setIstikharaPurpose(e.target.value)}
+                    required
+                  />
+                </div>
                 <textarea
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none resize-none focus:ring-2 focus:ring-accent-500 transition"
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none resize-none focus:ring-2 focus:ring-accent-500 transition"
                   placeholder="Detailed Message / Situation..."
                   value={istikharaMessage}
                   onChange={(e) => setIstikharaMessage(e.target.value)}
@@ -1988,12 +2275,12 @@ const Home: React.FC = () => {
       )}
 
       {isIsmeAzamModalOpen && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center px-4 animate-fade-in overflow-hidden">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center px-4 py-6 animate-fade-in overflow-hidden">
           <div
             className="absolute inset-0 bg-spirit-900/90 backdrop-blur-sm"
             onClick={() => setIsIsmeAzamModalOpen(false)}
           ></div>
-          <div className="bg-white rounded-3xl w-full max-w-2xl relative z-10 shadow-xl border border-slate-100 max-h-[90vh] flex flex-col">
+          <div className="bg-white rounded-3xl w-full max-w-2xl relative z-10 shadow-xl border border-slate-100 max-h-[85vh] flex flex-col">
             <div className="bg-spirit-900 px-6 py-4 flex items-center justify-center relative shrink-0 rounded-t-3xl">
               <div className="flex items-center gap-3">
                 <img
@@ -2013,29 +2300,23 @@ const Home: React.FC = () => {
               </button>
             </div>
             <div className="p-6 overflow-y-auto custom-scrollbar">
-              <form onSubmit={handleIsmeAzamSubmit} className="space-y-4">
-                <input
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-accent-500 transition"
-                  placeholder="Full Name"
-                  value={ismeAzamName}
-                  onChange={(e) => setIsmeAzamName(e.target.value)}
-                  required
-                />
-                <input
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-accent-500 transition"
-                  placeholder="Mother's Name"
-                  value={ismeAzamMotherName}
-                  onChange={(e) => setIsmeAzamMotherName(e.target.value)}
-                  required
-                />
-                <input
-                  type="date"
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none text-slate-500 focus:ring-2 focus:ring-accent-500 transition"
-                  placeholder="Date of Birth"
-                  value={ismeAzamDob}
-                  onChange={(e) => setIsmeAzamDob(e.target.value)}
-                  required
-                />
+              <form onSubmit={handleIsmeAzamSubmit} className="space-y-3" autoComplete="off">
+                <div className="grid grid-cols-2 gap-4">
+                  <input
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-accent-500 transition"
+                    placeholder="Full Name"
+                    value={ismeAzamName}
+                    onChange={(e) => setIsmeAzamName(e.target.value)}
+                    required
+                  />
+                  <input
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-accent-500 transition"
+                    placeholder="Mother's Name"
+                    value={ismeAzamMotherName}
+                    onChange={(e) => setIsmeAzamMotherName(e.target.value)}
+                    required
+                  />
+                </div>
                 <div className="grid grid-cols-2 gap-4">
                   <PhoneInput
                     country={ismeAzamPhoneCountry}
@@ -2050,16 +2331,52 @@ const Home: React.FC = () => {
                     }}
                     placeholder="Phone Number"
                     required
+                    dense
                     error={ismeAzamPhoneError}
                   />
+                  <div>
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      placeholder="Re-enter Phone Number"
+                      value={ismeAzamPhoneConfirm}
+                      onChange={(e) => { setIsmeAzamPhoneConfirm(e.target.value.replace(/\D/g, '')); setIsmeAzamPhoneConfirmError(""); }}
+                      onPaste={(e) => { e.preventDefault(); setIsmeAzamPhoneConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      onCopy={(e) => { e.preventDefault(); setIsmeAzamPhoneConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      onCut={(e) => { e.preventDefault(); setIsmeAzamPhoneConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      onDrop={(e) => { e.preventDefault(); setIsmeAzamPhoneConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      required
+                      className={`w-full px-4 py-2.5 bg-slate-50 border ${ismeAzamPhoneConfirmError ? 'border-red-400' : 'border-slate-200'} rounded-xl outline-none focus:ring-2 focus:ring-accent-500 transition`}
+                    />
+                    {ismeAzamPhoneConfirmError && <p className="mt-1.5 text-xs text-red-500 font-medium">{ismeAzamPhoneConfirmError}</p>}
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
                   <input
                     type="email"
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-accent-500 transition"
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-accent-500 transition"
                     placeholder="Email"
                     value={ismeAzamEmail}
                     onChange={(e) => setIsmeAzamEmail(e.target.value)}
                     required
                   />
+                  <div>
+                    <input
+                      type="email"
+                      autoComplete="off"
+                      placeholder="Re-enter Email"
+                      value={ismeAzamEmailConfirm}
+                      onChange={(e) => { setIsmeAzamEmailConfirm(e.target.value); setIsmeAzamEmailConfirmError(""); }}
+                      onPaste={(e) => { e.preventDefault(); setIsmeAzamEmailConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      onCopy={(e) => { e.preventDefault(); setIsmeAzamEmailConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      onCut={(e) => { e.preventDefault(); setIsmeAzamEmailConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      onDrop={(e) => { e.preventDefault(); setIsmeAzamEmailConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      required
+                      className={`w-full px-4 py-2.5 bg-slate-50 border ${ismeAzamEmailConfirmError ? 'border-red-400' : 'border-slate-200'} rounded-xl outline-none focus:ring-2 focus:ring-accent-500 transition`}
+                    />
+                    {ismeAzamEmailConfirmError && <p className="mt-1.5 text-xs text-red-500 font-medium">{ismeAzamEmailConfirmError}</p>}
+                  </div>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <CountrySelect
@@ -2067,6 +2384,7 @@ const Home: React.FC = () => {
                     onChange={setIsmeAzamCountryObj}
                     placeholder="Country"
                     required
+                    dense
                   />
                   <CitySelect
                     countryIso2={ismeAzamCountryObj?.iso2}
@@ -2074,17 +2392,28 @@ const Home: React.FC = () => {
                     onChange={setIsmeAzamCity}
                     placeholder="City"
                     required
+                    dense
                   />
                 </div>
-                <input
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-accent-500 transition"
-                  placeholder="Purpose / Problem"
-                  value={ismeAzamPurpose}
-                  onChange={(e) => setIsmeAzamPurpose(e.target.value)}
-                  required
-                />
+                <div className="grid grid-cols-2 gap-4">
+                  <input
+                    type="date"
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none text-slate-500 focus:ring-2 focus:ring-accent-500 transition"
+                    placeholder="Date of Birth"
+                    value={ismeAzamDob}
+                    onChange={(e) => setIsmeAzamDob(e.target.value)}
+                    required
+                  />
+                  <input
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-accent-500 transition"
+                    placeholder="Purpose / Problem"
+                    value={ismeAzamPurpose}
+                    onChange={(e) => setIsmeAzamPurpose(e.target.value)}
+                    required
+                  />
+                </div>
                 <textarea
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none resize-none focus:ring-2 focus:ring-accent-500 transition"
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none resize-none focus:ring-2 focus:ring-accent-500 transition"
                   placeholder="Additional Details..."
                   value={ismeAzamMessage}
                   onChange={(e) => setIsmeAzamMessage(e.target.value)}
@@ -2110,12 +2439,12 @@ const Home: React.FC = () => {
       )}
 
       {isPrayerRequestModalOpen && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center px-4 animate-fade-in overflow-hidden">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center px-4 py-6 animate-fade-in overflow-hidden">
           <div
             className="absolute inset-0 bg-spirit-900/90 backdrop-blur-sm"
             onClick={() => setIsPrayerRequestModalOpen(false)}
           ></div>
-          <div className="bg-white rounded-3xl w-full max-w-2xl relative z-10 shadow-2xl overflow-hidden animate-fade-in-up border border-slate-100 max-h-[90vh] flex flex-col">
+          <div className="bg-white rounded-3xl w-full max-w-2xl relative z-10 shadow-2xl overflow-hidden animate-fade-in-up border border-slate-100 max-h-[85vh] flex flex-col">
             <div className="bg-spirit-900 px-6 py-4 flex items-center justify-center relative shrink-0">
               <div className="flex items-center gap-3">
                 <img
@@ -2136,11 +2465,11 @@ const Home: React.FC = () => {
               </button>
             </div>
             <div className="p-6 overflow-y-auto custom-scrollbar">
-              <form onSubmit={handlePrayerRequestSubmit} className="space-y-4">
+              <form onSubmit={handlePrayerRequestSubmit} className="space-y-3" autoComplete="off">
                 {/* Request Type — drives which fields below are shown/required */}
                 <div className="grid grid-cols-2 gap-3">
                   <label
-                    className={`flex items-center gap-2 px-4 py-3 rounded-xl border cursor-pointer transition ${
+                    className={`flex items-center gap-2 px-4 py-2.5 rounded-xl border cursor-pointer transition ${
                       prayerRequestType === "self"
                         ? "border-accent-500 bg-accent-50 text-spirit-900"
                         : "border-slate-200 bg-slate-50 text-slate-500"
@@ -2158,7 +2487,7 @@ const Home: React.FC = () => {
                     <span className="text-sm font-bold">Pray For Me</span>
                   </label>
                   <label
-                    className={`flex items-center gap-2 px-4 py-3 rounded-xl border cursor-pointer transition ${
+                    className={`flex items-center gap-2 px-4 py-2.5 rounded-xl border cursor-pointer transition ${
                       prayerRequestType === "deceased"
                         ? "border-accent-500 bg-accent-50 text-spirit-900"
                         : "border-slate-200 bg-slate-50 text-slate-500"
@@ -2186,7 +2515,7 @@ const Home: React.FC = () => {
                     placeholder="Enter Your Name"
                     value={prayerRequestName}
                     onChange={(e) => setPrayerRequestName(e.target.value)}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none"
                   />
                   <input
                     type="text"
@@ -2194,20 +2523,9 @@ const Home: React.FC = () => {
                     placeholder="Enter Your Mother's Name"
                     value={prayerRequestMotherName}
                     onChange={(e) => setPrayerRequestMotherName(e.target.value)}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none"
                   />
                 </div>
-
-                {prayerRequestType === "self" && (
-                  <input
-                    type="date"
-                    required
-                    placeholder="Date of Birth"
-                    value={prayerRequestDob}
-                    onChange={(e) => setPrayerRequestDob(e.target.value)}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none text-slate-600"
-                  />
-                )}
 
                 <div className="grid grid-cols-2 gap-4">
                   <PhoneInput
@@ -2223,16 +2541,53 @@ const Home: React.FC = () => {
                     }}
                     placeholder="WhatsApp Number"
                     required
+                    dense
                     error={prayerRequestPhoneError}
                   />
+                  <div>
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      required
+                      autoComplete="off"
+                      placeholder="Re-enter WhatsApp Number"
+                      value={prayerRequestPhoneConfirm}
+                      onChange={(e) => { setPrayerRequestPhoneConfirm(e.target.value.replace(/\D/g, '')); setPrayerRequestPhoneConfirmError(""); }}
+                      onPaste={(e) => { e.preventDefault(); setPrayerRequestPhoneConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      onCopy={(e) => { e.preventDefault(); setPrayerRequestPhoneConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      onCut={(e) => { e.preventDefault(); setPrayerRequestPhoneConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      onDrop={(e) => { e.preventDefault(); setPrayerRequestPhoneConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      className={`w-full px-4 py-2.5 bg-slate-50 border ${prayerRequestPhoneConfirmError ? 'border-red-400' : 'border-slate-200'} rounded-xl outline-none`}
+                    />
+                    {prayerRequestPhoneConfirmError && <p className="mt-1.5 text-xs text-red-500 font-medium">{prayerRequestPhoneConfirmError}</p>}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
                   <input
                     type="email"
                     required
                     placeholder="Email Address"
                     value={prayerRequestEmail}
                     onChange={(e) => setPrayerRequestEmail(e.target.value)}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none"
                   />
+                  <div>
+                    <input
+                      type="email"
+                      required
+                      autoComplete="off"
+                      placeholder="Re-enter Email Address"
+                      value={prayerRequestEmailConfirm}
+                      onChange={(e) => { setPrayerRequestEmailConfirm(e.target.value); setPrayerRequestEmailConfirmError(""); }}
+                      onPaste={(e) => { e.preventDefault(); setPrayerRequestEmailConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      onCopy={(e) => { e.preventDefault(); setPrayerRequestEmailConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      onCut={(e) => { e.preventDefault(); setPrayerRequestEmailConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      onDrop={(e) => { e.preventDefault(); setPrayerRequestEmailConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      className={`w-full px-4 py-2.5 bg-slate-50 border ${prayerRequestEmailConfirmError ? 'border-red-400' : 'border-slate-200'} rounded-xl outline-none`}
+                    />
+                    {prayerRequestEmailConfirmError && <p className="mt-1.5 text-xs text-red-500 font-medium">{prayerRequestEmailConfirmError}</p>}
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-4">
@@ -2241,6 +2596,7 @@ const Home: React.FC = () => {
                     onChange={setPrayerRequestCountryObj}
                     placeholder="Country"
                     required
+                    dense
                   />
                   <CitySelect
                     countryIso2={prayerRequestCountryObj?.iso2}
@@ -2248,18 +2604,29 @@ const Home: React.FC = () => {
                     onChange={setPrayerRequestCity}
                     placeholder="City"
                     required
+                    dense
                   />
                 </div>
 
                 {prayerRequestType === "self" ? (
-                  <input
-                    type="text"
-                    required
-                    placeholder="Purpose for the Pray (e.g. Health, Success)"
-                    value={prayerRequestPurpose}
-                    onChange={(e) => setPrayerRequestPurpose(e.target.value)}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
-                  />
+                  <div className="grid grid-cols-2 gap-4">
+                    <input
+                      type="date"
+                      required
+                      placeholder="Date of Birth"
+                      value={prayerRequestDob}
+                      onChange={(e) => setPrayerRequestDob(e.target.value)}
+                      className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none text-slate-600"
+                    />
+                    <input
+                      type="text"
+                      required
+                      placeholder="Purpose for the Pray (e.g. Health, Success)"
+                      value={prayerRequestPurpose}
+                      onChange={(e) => setPrayerRequestPurpose(e.target.value)}
+                      className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none"
+                    />
+                  </div>
                 ) : (
                   <div className="grid grid-cols-2 gap-4">
                     <input
@@ -2270,7 +2637,7 @@ const Home: React.FC = () => {
                       onChange={(e) =>
                         setPrayerRequestDeceasedName(e.target.value)
                       }
-                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
+                      className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none"
                     />
                     <input
                       type="text"
@@ -2280,7 +2647,7 @@ const Home: React.FC = () => {
                       onChange={(e) =>
                         setPrayerRequestDeceasedParentName(e.target.value)
                       }
-                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
+                      className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none"
                     />
                   </div>
                 )}

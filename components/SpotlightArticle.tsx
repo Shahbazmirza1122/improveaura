@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Flame, ArrowRight } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { type BlogPost } from '../types';
+import { getBlogPostUrl } from '../lib/slug';
 
 // Categories that are really internal records (a layout section, a lead
 // capture form, a banner, a blog-only category/section marker) piggy-backing
@@ -48,6 +49,7 @@ const SpotlightArticle: React.FC = () => {
           .filter((p: any) => !RESERVED_CATEGORIES.includes(p.category))
           .map((p: any) => ({
             id: p.id,
+            slug: p.slug,
             title: p.title,
             excerpt: p.excerpt,
             content: p.content,
@@ -71,7 +73,7 @@ const SpotlightArticle: React.FC = () => {
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-14 font-sans">
       <Link
-        to={`/blog/${spotlight.id}`}
+        to={getBlogPostUrl(spotlight)}
         className="group flex flex-col sm:flex-row bg-spirit-900 rounded-3xl overflow-hidden shadow-xl border border-white/5 no-underline"
       >
         <div className="sm:w-2/5 h-56 sm:h-auto overflow-hidden shrink-0">
@@ -106,7 +108,7 @@ const SpotlightArticle: React.FC = () => {
           {secondary.map((post) => (
             <Link
               key={post.id}
-              to={`/blog/${post.id}`}
+              to={getBlogPostUrl(post)}
               className="group/card flex bg-white rounded-2xl shadow-sm hover:shadow-lg transition overflow-hidden border border-accent-50 no-underline"
             >
               <div className="w-28 sm:w-32 shrink-0 overflow-hidden">

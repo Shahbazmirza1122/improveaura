@@ -13,6 +13,8 @@ interface PhoneInputProps {
   required?: boolean;
   error?: string;
   onBlurValidate?: () => void;
+  /** Slightly shorter field height, for space-constrained layouts like modal popups. */
+  dense?: boolean;
 }
 
 export const isPhoneNumberValid = (country: CountryCode, value: string): boolean => {
@@ -29,6 +31,7 @@ export const PhoneInput: React.FC<PhoneInputProps> = ({
   required = false,
   error,
   onBlurValidate,
+  dense = false,
 }) => {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -68,7 +71,7 @@ export const PhoneInput: React.FC<PhoneInputProps> = ({
         <button
           type="button"
           onClick={() => setOpen((prev) => !prev)}
-          className="flex items-center gap-1.5 pl-4 pr-2.5 py-3.5 text-sm font-medium text-spirit-900 shrink-0 border-r border-slate-200"
+          className={`flex items-center gap-1.5 pl-4 pr-2.5 ${dense ? 'py-2.5' : 'py-3.5'} text-sm font-medium text-spirit-900 shrink-0 border-r border-slate-200`}
           aria-haspopup="listbox"
           aria-expanded={open}
         >
@@ -81,14 +84,14 @@ export const PhoneInput: React.FC<PhoneInputProps> = ({
           id={id}
           type="tel"
           inputMode="numeric"
-          autoComplete="tel-national"
+          autoComplete="off"
           value={value}
           onChange={handleDigitsChange}
           onBlur={onBlurValidate}
           placeholder={placeholder}
           required={required}
           maxLength={maxLength}
-          className="w-full min-w-0 px-3 py-3.5 bg-transparent text-spirit-900 placeholder:text-slate-400 focus:outline-none text-sm"
+          className={`w-full min-w-0 px-3 ${dense ? 'py-2.5' : 'py-3.5'} bg-transparent text-spirit-900 placeholder:text-slate-400 focus:outline-none text-sm`}
         />
       </div>
 

@@ -4,6 +4,7 @@ import { Phone, PanelLeftClose, PanelLeftOpen, Book, ArrowRight } from 'lucide-r
 import { getNavIcon } from '../lib/navMenuData';
 import { type CategoryPageExtras, DEFAULT_PAGE_EXTRAS } from '../lib/categoryPageExtras';
 import { type BlogPost } from '../types';
+import { getBlogPostUrl } from '../lib/slug';
 import SpotlightArticle from './SpotlightArticle';
 import { TypewriterText } from './TypewriterText';
 
@@ -228,7 +229,7 @@ export const CategoryPageTemplate: React.FC<CategoryPageTemplateProps> = ({
           <div className={`grid ${ARTICLE_COLUMN_CLASSES[articlesConfig?.columns || 3] || ARTICLE_COLUMN_CLASSES[3]} gap-6 sm:gap-8`}>
             {visibleArticles.map((post) => (
               <Link
-                to={`/blog/${post.id}`}
+                to={getBlogPostUrl(post)}
                 key={post.id}
                 className="bg-white rounded-3xl border border-spirit-100 shadow-lg overflow-hidden flex flex-col h-[420px] group/article"
               >

@@ -3,6 +3,13 @@ import { supabase } from '../lib/supabase';
 import { PageSection } from '../types';
 import { ElementorBuilder } from './elementor/ElementorBuilder';
 import { MenuDisplayPicker } from './MenuDisplayPicker';
+import { getStoreSettings, saveStoreSettings } from '../data/storeSettings';
+import {
+  HOMEPAGE_SECTIONS,
+  isHomepageSectionVisible,
+  getOrderedHomepageSectionKeys,
+  HOMEPAGE_SECTION_EDIT_INFO,
+} from '../data/homepageSections';
 import {
   Plus,
   Pencil,
@@ -15,6 +22,7 @@ import {
   Sparkles,
   Globe,
   Eye,
+  EyeOff,
   CheckCircle,
   Clock,
   Layers,
@@ -22,13 +30,19 @@ import {
   Loader2,
   Sliders,
   FolderOpen,
+  GripVertical,
+  AlertTriangle,
 } from 'lucide-react';
 
 interface PageSectionBuilderProps {
   defaultTab?: 'all' | 'home' | 'subpages' | 'custom_pages';
+  // Lets the admin shell jump to another top-level tab (e.g. "Manage Blog")
+  // from the Edit info modal below, when a built-in section's content is
+  // already editable there.
+  onNavigateTab?: (tabKey: string) => void;
 }
 
-export const PageSectionBuilder: React.FC<PageSectionBuilderProps> = ({ defaultTab = 'all' }) => {
+export const PageSectionBuilder: React.FC<PageSectionBuilderProps> = ({ defaultTab = 'all', onNavigateTab }) => {
   const [sections, setSections] = useState<PageSection[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'all' | 'home' | 'subpages' | 'custom_pages'>(defaultTab);
@@ -37,7 +51,67 @@ export const PageSectionBuilder: React.FC<PageSectionBuilderProps> = ({ defaultT
   // Builder Modal State
   const [isElementorOpen, setIsElementorOpen] = useState(false);
   const [editingSection, setEditingSection] = useState<PageSection | null>(null);
-  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<PageSection | null>(null);
+
+  // Show/hide for the Home page's built-in (hardcoded) sections — separate
+  // from the Elementor-designed sections list above, which already has its
+  // own Draft/Published toggle.
+  const [homepageVisibility, setHomepageVisibility] = useState<Record<string, boolean>>(
+    () => getStoreSettings().homepageSections || {}
+  );
+  const toggleHomepageSection = (key: string) => {
+    const next = { ...homepageVisibility, [key]: !isHomepageSectionVisible(homepageVisibility, key) };
+    setHomepageVisibility(next);
+    saveStoreSettings({ ...getStoreSettings(), homepageSections: next });
+  };
+
+  // Display order for the same built-in sections — see data/homepageSections.ts;
+  // Home.tsx applies this via CSS `order`, so reordering here never has to
+  // touch (or risk breaking) any section's own markup.
+  const [homepageOrder, setHomepageOrder] = useState<string[]>(
+    () => getOrderedHomepageSectionKeys(getStoreSettings().homepageSectionOrder)
+  );
+  const [draggedKey, setDraggedKey] = useState<string | null>(null);
+  const [dragOverKey, setDragOverKey] = useState<string | null>(null);
+  const moveHomepageSection = (overKey: string) => {
+    if (!draggedKey || draggedKey === overKey) return;
+    const next = [...homepageOrder];
+    const from = next.indexOf(draggedKey);
+    const to = next.indexOf(overKey);
+    if (from === -1 || to === -1) return;
+    next.splice(from, 1);
+    next.splice(to, 0, draggedKey);
+    setHomepageOrder(next);
+  };
+  const persistHomepageOrder = (order: string[]) => {
+    saveStoreSettings({ ...getStoreSettings(), homepageSectionOrder: order });
+  };
+
+  // "Delete" for a built-in section — these aren't rows in a table, so there's
+  // nothing to actually destroy. This removes it from this list and from the
+  // live site, same as hiding, but is meant for "I'm not using this at all" —
+  // reversible any time via the "Removed sections" list below, so nothing is
+  // ever really lost.
+  const [homepageRemoved, setHomepageRemoved] = useState<string[]>(
+    () => getStoreSettings().homepageSectionsRemoved || []
+  );
+  const [removeConfirmKey, setRemoveConfirmKey] = useState<string | null>(null);
+  const removeHomepageSection = (key: string) => {
+    const next = [...homepageRemoved, key];
+    setHomepageRemoved(next);
+    saveStoreSettings({ ...getStoreSettings(), homepageSectionsRemoved: next });
+    setRemoveConfirmKey(null);
+  };
+  const restoreHomepageSection = (key: string) => {
+    const next = homepageRemoved.filter((k) => k !== key);
+    setHomepageRemoved(next);
+    saveStoreSettings({ ...getStoreSettings(), homepageSectionsRemoved: next });
+  };
+
+  // "Edit" for a built-in section — there's no generic content editor for
+  // hand-coded page sections, so this surfaces exactly what IS and isn't
+  // already editable, and points at the right tab when part of it is.
+  const [editInfoKey, setEditInfoKey] = useState<string | null>(null);
 
   useEffect(() => {
     fetchSections();
@@ -178,23 +252,52 @@ export const PageSectionBuilder: React.FC<PageSectionBuilderProps> = ({ defaultT
     window.dispatchEvent(new Event('lumina_page_sections_updated'));
   };
 
-  const handleDelete = (id: string) => {
-    setDeleteConfirmId(id);
+  const handleDelete = (section: PageSection) => {
+    setDeleteTarget(section);
   };
 
-  const executeDelete = async () => {
-    if (!deleteConfirmId) return;
+  // Quick show/hide from the list — flips published <-> draft without having
+  // to open the full Elementor builder just to change that one field.
+  const handleToggleStatus = async (section: PageSection) => {
+    const nextStatus: 'published' | 'draft' = section.status === 'draft' ? 'published' : 'draft';
+
     try {
-      await supabase.from('posts').delete().eq('id', deleteConfirmId);
+      await supabase.from('posts').update({ status: nextStatus }).eq('id', section.id);
+    } catch (e) {
+      console.warn('Status toggle save error:', e);
+    }
+
+    const updated = sections.map(s => (s.id === section.id ? { ...s, status: nextStatus } : s));
+    setSections(updated);
+    localStorage.setItem('lumina_page_sections', JSON.stringify(updated));
+    window.dispatchEvent(new Event('lumina_page_sections_updated'));
+  };
+
+  // Soft delete — moves it to Admin > Trash (components/TrashTab.tsx) rather
+  // than actually removing the row, so "Delete" here is always undoable.
+  const executeDelete = async () => {
+    if (!deleteTarget) return;
+    const trashedConfig = { ...deleteTarget.config, trashedAt: new Date().toISOString() };
+    try {
+      await supabase.from('posts').update({ content: JSON.stringify(trashedConfig) }).eq('id', deleteTarget.id);
     } catch (e) {
       console.warn(e);
     }
 
-    const updated = sections.filter(s => s.id !== deleteConfirmId);
+    const updated = sections.map(s => (s.id === deleteTarget.id ? { ...s, config: trashedConfig } : s));
     setSections(updated);
     localStorage.setItem('lumina_page_sections', JSON.stringify(updated));
     window.dispatchEvent(new Event('lumina_page_sections_updated'));
-    setDeleteConfirmId(null);
+    setDeleteTarget(null);
+  };
+
+  // Human-readable "where does this live" label for the delete warning —
+  // "/" reads a lot clearer as "the Home page" to a non-technical admin.
+  const pageTargetLabel = (target: string): string => {
+    const t = (target || '').trim();
+    if (t === '/' || t === '') return 'the Home page';
+    if (t === 'all') return 'every page';
+    return `"${t.replace(/^\//, '')}"`;
   };
 
   const handleSaveFromElementor = async (updatedData: Partial<PageSection>) => {
@@ -261,12 +364,15 @@ export const PageSectionBuilder: React.FC<PageSectionBuilderProps> = ({ defaultT
     setEditingSection(fullSection);
   };
 
+  // Trashed (soft-deleted) sections live in Admin > Trash, not here.
+  const activeSections = sections.filter(sec => !sec.config?.trashedAt);
+
   // Filter sections
-  const filteredSections = sections.filter(sec => {
-    const matchesSearch = 
+  const filteredSections = activeSections.filter(sec => {
+    const matchesSearch =
       sec.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
       sec.pageTarget.toLowerCase().includes(searchQuery.toLowerCase());
-    
+
     if (!matchesSearch) return false;
 
     if (activeTab === 'home') return sec.pageTarget === '/' && !sec.isPage;
@@ -274,11 +380,59 @@ export const PageSectionBuilder: React.FC<PageSectionBuilderProps> = ({ defaultT
     if (activeTab === 'custom_pages') return sec.isPage || sec.pageTarget.startsWith('/p/');
     return true;
   });
+  // Same ordering rule the live site uses (hooks/usePageSections.ts), so this
+  // list previews the real render order — reordered sections sort first (by
+  // their saved position), everything else keeps the created_at-desc order
+  // it already had (stable sort).
+  filteredSections.sort((a, b) => {
+    const orderA = typeof a.config?.order === 'number' ? a.config.order : Infinity;
+    const orderB = typeof b.config?.order === 'number' ? b.config.order : Infinity;
+    return orderA - orderB;
+  });
+
+  // Drag-reorder for this filtered view — reorders within `sections` so every
+  // other tab's relative order is left untouched.
+  const [draggedSectionId, setDraggedSectionId] = useState<string | null>(null);
+  const [dragOverSectionId, setDragOverSectionId] = useState<string | null>(null);
+  const moveFilteredSection = (overId: string) => {
+    if (!draggedSectionId || draggedSectionId === overId) return;
+    const current = [...filteredSections];
+    const from = current.findIndex(s => s.id === draggedSectionId);
+    const to = current.findIndex(s => s.id === overId);
+    if (from === -1 || to === -1) return;
+    const [moved] = current.splice(from, 1);
+    current.splice(to, 0, moved);
+    const filteredIds = new Set(filteredSections.map(s => s.id));
+    let i = 0;
+    setSections(sections.map(s => (filteredIds.has(s.id) ? current[i++] : s)));
+  };
+  const persistSectionOrder = async () => {
+    const changed = filteredSections
+      .map((s, idx) => ({ s, idx }))
+      .filter(({ s, idx }) => (s.config?.order ?? -1) !== idx);
+    if (changed.length === 0) return;
+
+    for (const { s, idx } of changed) {
+      try {
+        await supabase.from('posts').update({ content: JSON.stringify({ ...s.config, order: idx }) }).eq('id', s.id);
+      } catch (e) {
+        console.warn('Section reorder save error:', e);
+      }
+    }
+
+    const updated = sections.map(s => {
+      const match = changed.find(c => c.s.id === s.id);
+      return match ? { ...s, config: { ...s.config, order: match.idx } } : s;
+    });
+    setSections(updated);
+    localStorage.setItem('lumina_page_sections', JSON.stringify(updated));
+    window.dispatchEvent(new Event('lumina_page_sections_updated'));
+  };
 
   // Calculate metrics
-  const totalCount = sections.length;
-  const customPagesCount = sections.filter(s => s.isPage || s.pageTarget.startsWith('/p/')).length;
-  const publishedCount = sections.filter(s => s.status !== 'draft').length;
+  const totalCount = activeSections.length;
+  const customPagesCount = activeSections.filter(s => s.isPage || s.pageTarget.startsWith('/p/')).length;
+  const publishedCount = activeSections.filter(s => s.status !== 'draft').length;
 
   return (
     <div className="max-w-7xl mx-auto space-y-8 font-sans pb-12">
@@ -336,6 +490,193 @@ export const PageSectionBuilder: React.FC<PageSectionBuilderProps> = ({ defaultT
           </div>
         </div>
       </div>
+
+      {/* Built-in Home Page Sections — show/hide, no Elementor builder needed.
+          Separate from the list below, which is only sections an admin designed. */}
+      {activeTab === 'home' && (
+        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 sm:p-8">
+          <h2 className="text-lg font-serif font-bold text-slate-900 mb-1">Homepage Layout</h2>
+          <p className="text-xs text-slate-500 mb-2">
+            Show, hide, and reorder the Home page's built-in sections — drag the handle to reposition one.
+            Turning a section off removes it from the live site immediately; the content itself isn't deleted,
+            so turning it back on restores it exactly as it was.
+          </p>
+          <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-5">
+            Keep "Hero Banner" directly above "Quick Actions & Promo Banner Slider" — that slider is
+            positioned to sit right against the hero's bottom edge, so separating them will look overlapped.
+          </p>
+          <div className="divide-y divide-slate-100">
+            {homepageOrder.filter((key) => !homepageRemoved.includes(key)).map((key) => {
+              const def = HOMEPAGE_SECTIONS.find((s) => s.key === key);
+              if (!def) return null;
+              const visible = isHomepageSectionVisible(homepageVisibility, def.key);
+              const isDragOver = dragOverKey === def.key && draggedKey !== def.key;
+              return (
+                <div
+                  key={def.key}
+                  draggable
+                  onDragStart={() => setDraggedKey(def.key)}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    if (dragOverKey !== def.key) setDragOverKey(def.key);
+                    moveHomepageSection(def.key);
+                  }}
+                  onDragEnd={() => {
+                    setDraggedKey(null);
+                    setDragOverKey(null);
+                    persistHomepageOrder(homepageOrder);
+                  }}
+                  className={`flex items-center justify-between gap-3 py-3.5 transition-colors ${
+                    draggedKey === def.key ? 'opacity-40' : ''
+                  } ${isDragOver ? 'bg-accent-50/60' : ''}`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="shrink-0 cursor-grab active:cursor-grabbing text-slate-300 hover:text-slate-500 transition" title="Drag to reorder">
+                      <GripVertical className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-slate-800">{def.label}</p>
+                      {def.description && <p className="text-xs text-slate-400 mt-0.5">{def.description}</p>}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => toggleHomepageSection(def.key)}
+                      title={visible ? 'Visible on the live site — click to hide' : 'Hidden — click to show'}
+                      className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-xs font-bold transition ${
+                        visible
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
+                          : 'bg-slate-100 text-slate-500 border border-slate-200 hover:bg-slate-200'
+                      }`}
+                    >
+                      {visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                      {visible ? 'Visible' : 'Hidden'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditInfoKey(def.key)}
+                      title="Edit this section"
+                      className="p-2 rounded-lg text-slate-400 hover:text-spirit-700 hover:bg-spirit-50 transition"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRemoveConfirmKey(def.key)}
+                      title="Remove this section"
+                      className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {homepageRemoved.length > 0 && (
+            <div className="mt-5 pt-4 border-t border-slate-100">
+              <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">
+                Removed ({homepageRemoved.length})
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {homepageRemoved.map((key) => {
+                  const def = HOMEPAGE_SECTIONS.find((s) => s.key === key);
+                  if (!def) return null;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => restoreHomepageSection(key)}
+                      title="Restore this section"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-slate-100 text-slate-500 border border-slate-200 hover:bg-slate-200 transition"
+                    >
+                      {def.label}
+                      <span className="text-spirit-600 font-bold">Restore</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Remove Section Confirmation */}
+      {removeConfirmKey && (() => {
+        const def = HOMEPAGE_SECTIONS.find((s) => s.key === removeConfirmKey);
+        if (!def) return null;
+        return (
+          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl border border-slate-100">
+              <div className="w-11 h-11 rounded-full bg-red-50 text-red-600 flex items-center justify-center mb-3">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <h3 className="font-serif font-bold text-lg text-slate-900 mb-2">Remove "{def.label}"?</h3>
+              <p className="text-xs text-slate-500 mb-6 leading-relaxed">
+                It will stop showing on the Home page and drop off this list. Unlike deleting a designed
+                section, nothing is actually lost — you can bring it back anytime from the "Removed" list below.
+              </p>
+              <div className="flex justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setRemoveConfirmKey(null)}
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => removeHomepageSection(def.key)}
+                  className="px-4 py-2 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-700 text-white shadow-md transition"
+                >
+                  Remove Section
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Edit Section Info */}
+      {editInfoKey && (() => {
+        const def = HOMEPAGE_SECTIONS.find((s) => s.key === editInfoKey);
+        const info = HOMEPAGE_SECTION_EDIT_INFO[editInfoKey];
+        if (!def || !info) return null;
+        return (
+          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl border border-slate-100">
+              <div className="w-11 h-11 rounded-full bg-spirit-50 text-spirit-700 flex items-center justify-center mb-3">
+                <Pencil className="w-5 h-5" />
+              </div>
+              <h3 className="font-serif font-bold text-lg text-slate-900 mb-2">Edit "{def.label}"</h3>
+              <p className="text-xs text-slate-500 mb-5 leading-relaxed">{info.note}</p>
+              <div className="flex justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setEditInfoKey(null)}
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition"
+                >
+                  Close
+                </button>
+                {info.existingTab && info.tabKey && onNavigateTab && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditInfoKey(null);
+                      onNavigateTab(info.tabKey!);
+                    }}
+                    className="px-4 py-2 rounded-xl text-xs font-bold bg-spirit-800 hover:bg-spirit-700 text-white shadow-md transition"
+                  >
+                    Go to {info.existingTab}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Main Content Area: Tabs, Search & Sections Table */}
       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
@@ -430,6 +771,7 @@ export const PageSectionBuilder: React.FC<PageSectionBuilderProps> = ({ defaultT
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50/75 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                  <th className="py-4 pl-6 pr-2 w-8"></th>
                   <th className="py-4 px-6">Title & Type</th>
                   <th className="py-4 px-6">Page Target</th>
                   <th className="py-4 px-6">Components</th>
@@ -441,12 +783,34 @@ export const PageSectionBuilder: React.FC<PageSectionBuilderProps> = ({ defaultT
                 {filteredSections.map(sec => {
                   const isElementor = sec.config?.isElementor || (sec.config?.elements && sec.config.elements.length > 0);
                   const blockCount = sec.config?.elements?.length || 1;
-                  const liveLink = sec.isPage 
+                  const liveLink = sec.isPage
                     ? `#/p/${sec.slug || sec.pageTarget.replace(/^\/p\//, '')}`
                     : `#${sec.pageTarget}`;
 
                   return (
-                    <tr key={sec.id} className="hover:bg-slate-50/60 transition group">
+                    <tr
+                      key={sec.id}
+                      draggable
+                      onDragStart={() => setDraggedSectionId(sec.id)}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        if (dragOverSectionId !== sec.id) setDragOverSectionId(sec.id);
+                        moveFilteredSection(sec.id);
+                      }}
+                      onDragEnd={() => {
+                        setDraggedSectionId(null);
+                        setDragOverSectionId(null);
+                        persistSectionOrder();
+                      }}
+                      className={`hover:bg-slate-50/60 transition group ${draggedSectionId === sec.id ? 'opacity-40' : ''} ${
+                        dragOverSectionId === sec.id && draggedSectionId !== sec.id ? 'bg-accent-50/60' : ''
+                      }`}
+                    >
+                      <td className="py-4 pl-6 pr-2 w-8">
+                        <span className="cursor-grab active:cursor-grabbing text-slate-300 hover:text-slate-500 transition" title="Drag to reorder">
+                          <GripVertical className="w-4 h-4" />
+                        </span>
+                      </td>
                       {/* Title & Type */}
                       <td className="py-4 px-6">
                         <div className="flex items-center gap-3">
@@ -486,16 +850,26 @@ export const PageSectionBuilder: React.FC<PageSectionBuilderProps> = ({ defaultT
                         </span>
                       </td>
 
-                      {/* Status */}
+                      {/* Status — click to toggle show/hide on the live site */}
                       <td className="py-4 px-6">
                         {sec.status === 'draft' ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleStatus(sec)}
+                            title="Hidden — click to publish and show it on the site"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition cursor-pointer"
+                          >
                             Draft
-                          </span>
+                          </button>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleStatus(sec)}
+                            title="Live on the site — click to hide it (set to draft)"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition cursor-pointer"
+                          >
                             <CheckCircle className="w-3 h-3 text-emerald-600" /> Published
-                          </span>
+                          </button>
                         )}
                       </td>
 
@@ -537,7 +911,7 @@ export const PageSectionBuilder: React.FC<PageSectionBuilderProps> = ({ defaultT
 
                           <button
                             type="button"
-                            onClick={() => handleDelete(sec.id)}
+                            onClick={() => handleDelete(sec)}
                             className="p-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 text-xs transition"
                             title="Delete"
                           >
@@ -555,17 +929,34 @@ export const PageSectionBuilder: React.FC<PageSectionBuilderProps> = ({ defaultT
       </div>
 
       {/* Delete Confirmation Modal */}
-      {deleteConfirmId && (
+      {deleteTarget && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl border border-slate-100">
-            <h3 className="font-serif font-bold text-lg text-slate-900 mb-2">Delete Section?</h3>
-            <p className="text-xs text-slate-500 mb-6 leading-relaxed">
-              Are you sure you want to permanently delete this page section? It will no longer display on the website.
+            <div className="w-11 h-11 rounded-full bg-red-50 text-red-600 flex items-center justify-center mb-3">
+              <AlertTriangle className="w-5 h-5" />
+            </div>
+            <h3 className="font-serif font-bold text-lg text-slate-900 mb-2">
+              {deleteTarget.isPage ? 'Delete this page?' : 'Delete this section?'}
+            </h3>
+            <p className="text-xs text-slate-500 mb-1 leading-relaxed">
+              <span className="font-bold text-slate-700">"{deleteTarget.title}"</span>
+              {deleteTarget.isPage ? (
+                <>
+                  {' '}is a standalone custom page. Deleting it removes the page immediately — its URL
+                  (<span className="font-mono">/p/{deleteTarget.slug || deleteTarget.pageTarget.replace(/^\/p\//, '')}</span>)
+                  will stop working, and any menu links or buttons pointing to it will break.
+                </>
+              ) : (
+                <> will immediately stop showing on {pageTargetLabel(deleteTarget.pageTarget)} — visitors will no longer see it.</>
+              )}
+            </p>
+            <p className="text-xs text-slate-500 mb-6">
+              It'll move to <span className="font-bold text-slate-700">Admin &gt; Trash</span>, where you can restore it or delete it permanently.
             </p>
             <div className="flex justify-end gap-3">
               <button
                 type="button"
-                onClick={() => setDeleteConfirmId(null)}
+                onClick={() => setDeleteTarget(null)}
                 className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition"
               >
                 Cancel
@@ -575,7 +966,7 @@ export const PageSectionBuilder: React.FC<PageSectionBuilderProps> = ({ defaultT
                 onClick={executeDelete}
                 className="px-4 py-2 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-700 text-white shadow-md transition"
               >
-                Confirm Delete
+                {deleteTarget.isPage ? 'Delete Page' : 'Delete Section'}
               </button>
             </div>
           </div>

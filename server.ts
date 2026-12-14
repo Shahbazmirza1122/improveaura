@@ -4,7 +4,6 @@ import fs from "fs";
 import cors from "cors";
 import dotenv from "dotenv";
 import crypto from "crypto";
-import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import { createClient } from "@supabase/supabase-js";
 
@@ -215,9 +214,85 @@ function getGenAIClient(): GoogleGenAI | null {
   return genAIClient;
 }
 
+// ── Visitor geolocation (server-side) ──────────────────────────────────────
+// Resolving country from IP in the browser (the old approach) misses a lot
+// of real visitors: ad blockers and privacy extensions commonly block known
+// geo-IP/tracking domains outright, and the request can simply fail or time
+// out, both of which showed up in Traffic Analytics as "Unknown". Doing the
+// lookup here instead is a same-origin request (nothing for an extension to
+// block) and uses the IP the server actually saw the request from.
+const geoCache = new Map<string, { data: { country: string | null; countryCode: string | null }; expires: number }>();
+const GEO_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // IP-to-country doesn't change intra-day; keeps us well under free-tier rate limits
+
+function clientIpFromRequest(req: express.Request): string {
+  const forwarded = req.headers["x-forwarded-for"];
+  const raw =
+    (typeof forwarded === "string" ? forwarded.split(",")[0] : Array.isArray(forwarded) ? forwarded[0] : null) ||
+    req.socket.remoteAddress ||
+    "";
+  return raw.trim().replace(/^::ffff:/, "");
+}
+
+function isPrivateOrLoopbackIp(ip: string): boolean {
+  if (!ip || ip === "::1" || ip === "localhost") return true;
+  if (/^127\./.test(ip)) return true;
+  if (/^10\./.test(ip)) return true;
+  if (/^192\.168\./.test(ip)) return true;
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(ip)) return true;
+  return false;
+}
+
+async function lookupGeoForIp(ip: string): Promise<{ country: string | null; countryCode: string | null }> {
+  const cached = geoCache.get(ip);
+  if (cached && cached.expires > Date.now()) return cached.data;
+
+  let result: { country: string | null; countryCode: string | null } = { country: null, countryCode: null };
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 4000);
+    const res = await fetch(`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,country,countryCode`, {
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+    if (res.ok) {
+      const data = await res.json();
+      if (data.status === "success") {
+        result = { country: data.country || null, countryCode: data.countryCode || null };
+      }
+    }
+  } catch (e) {
+    console.debug("ip-api geo lookup failed, trying geojs fallback:", e);
+  }
+
+  if (!result.country) {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 4000);
+      const res = await fetch(`https://get.geojs.io/v1/ip/geo.json?ip=${encodeURIComponent(ip)}`, {
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+      if (res.ok) {
+        const data = await res.json();
+        result = { country: data.country || null, countryCode: data.country_code || null };
+      }
+    } catch (e) {
+      console.debug("geojs geo lookup fallback failed:", e);
+    }
+  }
+
+  geoCache.set(ip, { data: result, expires: Date.now() + GEO_CACHE_TTL_MS });
+  return result;
+}
+
 async function startServer() {
   const app = express();
   const PORT = process.env.PORT ? Number(process.env.PORT) : 3000;
+
+  // Needed to read the real client IP from X-Forwarded-For when running
+  // behind a reverse proxy/load balancer (Vercel, etc.) instead of the
+  // proxy's own IP.
+  app.set("trust proxy", true);
 
   app.use(express.json({ limit: "10mb" }));
   app.use(cors());
@@ -225,6 +300,38 @@ async function startServer() {
   // Health check endpoint
   app.get("/api/health", (req, res) => {
     res.json({ status: "ok" });
+  });
+
+  // Visitor geolocation — used by lib/analyticsTracker.ts for Traffic Analytics.
+  app.get("/api/visitor-geo", async (req, res) => {
+    const ip = clientIpFromRequest(req);
+    if (!ip || isPrivateOrLoopbackIp(ip)) {
+      return res.json({ ip: ip || null, country: null, countryCode: null });
+    }
+    const geo = await lookupGeoForIp(ip);
+    res.json({ ip, ...geo });
+  });
+
+  // Visit duration — the browser reports how long it stayed on a page (via
+  // sendBeacon, fired on tab-hide/unload) and we patch it onto that
+  // pageview's row. Goes through supabaseAdmin (service-role key) rather
+  // than a direct client-side update so this keeps working once
+  // analytics_events' RLS is locked down to admin-only, same as every other
+  // write path added since the Phase 1 security hardening.
+  app.post("/api/track-duration", async (req, res) => {
+    if (!supabaseAdmin) return res.status(200).json({ ok: false });
+    const { id, duration } = req.body || {};
+    const seconds = Math.round(Number(duration));
+    if (typeof id !== "string" || !id || !Number.isFinite(seconds) || seconds <= 0 || seconds > 86400) {
+      return res.status(400).json({ error: "invalid" });
+    }
+    try {
+      const { error } = await supabaseAdmin.from("analytics_events").update({ duration_seconds: seconds }).eq("id", id);
+      if (error) return res.status(200).json({ ok: false, error: error.message });
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(500).json({ error: "failed" });
+    }
   });
 
   // ── Admin auth & user management API ─────────────────────────────────────
@@ -910,8 +1017,12 @@ async function startServer() {
     }
   });
 
-  // Vite middleware for development
+  // Vite middleware for development — imported dynamically, and only in this
+  // branch, so a production install (`npm install --omit=dev`) never needs
+  // vite (a devDependency) just to satisfy a module that's resolved but
+  // never used outside local dev.
   if (process.env.NODE_ENV !== "production") {
+    const { createServer: createViteServer } = await import("vite");
     const server = app.listen(PORT, "0.0.0.0", () => {
       console.log(`Server running on http://0.0.0.0:${PORT}`);
     });

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Search, Pencil } from 'lucide-react';
-import { CITIES_BY_COUNTRY, OTHER_CITY_VALUE } from '../data/citiesByCountry';
+import { loadCitiesForCountry } from '../data/citiesByCountry';
 
 interface CitySelectProps {
   id?: string;
@@ -10,6 +10,8 @@ interface CitySelectProps {
   placeholder?: string;
   required?: boolean;
   error?: string;
+  /** Slightly shorter field height, for space-constrained layouts like modal popups. */
+  dense?: boolean;
 }
 
 // Dropdown of cities for the currently-selected country (from CountrySelect),
@@ -24,23 +26,41 @@ export const CitySelect: React.FC<CitySelectProps> = ({
   placeholder = 'Select your city',
   required = false,
   error,
+  dense = false,
 }) => {
-  const cities = countryIso2 ? CITIES_BY_COUNTRY[countryIso2] || [] : [];
+  const [cities, setCities] = useState<string[]>([]);
+  const [citiesLoading, setCitiesLoading] = useState(false);
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   // Manual mode: either the user picked "My city isn't listed", or there's no
   // dropdown data for the chosen country (or no country chosen yet).
-  const [manualMode, setManualMode] = useState(cities.length === 0);
+  const [manualMode, setManualMode] = useState(!countryIso2);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const prevCountry = useRef(countryIso2);
 
   useEffect(() => {
-    if (prevCountry.current !== countryIso2) {
-      prevCountry.current = countryIso2;
-      const nextCities = countryIso2 ? CITIES_BY_COUNTRY[countryIso2] || [] : [];
-      setManualMode(nextCities.length === 0);
-      onChange('');
+    const changed = prevCountry.current !== countryIso2;
+    prevCountry.current = countryIso2;
+    if (changed) onChange('');
+
+    if (!countryIso2) {
+      setCities([]);
+      setCitiesLoading(false);
+      setManualMode(true);
+      return;
     }
+
+    let cancelled = false;
+    setCitiesLoading(true);
+    loadCitiesForCountry(countryIso2).then((list) => {
+      if (cancelled) return;
+      setCities(list);
+      setManualMode(list.length === 0);
+      setCitiesLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [countryIso2]);
 
@@ -66,9 +86,9 @@ export const CitySelect: React.FC<CitySelectProps> = ({
             type="text"
             value={value}
             onChange={(e) => onChange(e.target.value)}
-            placeholder={cities.length === 0 && countryIso2 ? 'Type your city' : placeholder}
+            placeholder={cities.length === 0 && countryIso2 && !citiesLoading ? 'Type your city' : placeholder}
             required={required}
-            className={`w-full px-4 py-3.5 rounded-xl bg-slate-50 border ${
+            className={`w-full px-4 ${dense ? 'py-2.5' : 'py-3.5'} rounded-xl bg-slate-50 border ${
               error ? 'border-red-400' : 'border-slate-200'
             } text-spirit-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-accent-500 focus:bg-white transition-all text-sm`}
           />
@@ -100,7 +120,7 @@ export const CitySelect: React.FC<CitySelectProps> = ({
         aria-expanded={open}
         className={`w-full flex items-center gap-2.5 rounded-xl bg-slate-50 border ${
           error ? 'border-red-400' : 'border-slate-200'
-        } px-4 py-3.5 text-sm text-left focus:outline-none focus:ring-2 focus:ring-accent-500 focus:bg-white transition-all`}
+        } px-4 ${dense ? 'py-2.5' : 'py-3.5'} text-sm text-left focus:outline-none focus:ring-2 focus:ring-accent-500 focus:bg-white transition-all`}
       >
         <span className={`flex-1 truncate ${value ? 'text-spirit-900' : 'text-slate-400'}`}>
           {value || placeholder}
@@ -135,26 +155,30 @@ export const CitySelect: React.FC<CitySelectProps> = ({
             </div>
           </div>
           <ul role="listbox" className="max-h-56 overflow-y-auto py-1">
-            {filteredCities.length === 0 && (
+            {citiesLoading && (
+              <li className="px-4 py-3 text-xs text-slate-400">Loading cities…</li>
+            )}
+            {!citiesLoading && filteredCities.length === 0 && (
               <li className="px-4 py-3 text-xs text-slate-400">No city found</li>
             )}
-            {filteredCities.map((c) => (
-              <li key={c}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onChange(c);
-                    setOpen(false);
-                    setSearch('');
-                  }}
-                  className={`w-full px-4 py-2.5 text-xs text-left hover:bg-slate-50 transition-colors ${
-                    value === c ? 'bg-accent-50 text-accent-700 font-semibold' : 'text-spirit-900'
-                  }`}
-                >
-                  {c}
-                </button>
-              </li>
-            ))}
+            {!citiesLoading &&
+              filteredCities.map((c) => (
+                <li key={c}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onChange(c);
+                      setOpen(false);
+                      setSearch('');
+                    }}
+                    className={`w-full px-4 py-2.5 text-xs text-left hover:bg-slate-50 transition-colors ${
+                      value === c ? 'bg-accent-50 text-accent-700 font-semibold' : 'text-spirit-900'
+                    }`}
+                  >
+                    {c}
+                  </button>
+                </li>
+              ))}
             <li className="border-t border-slate-100">
               <button
                 type="button"

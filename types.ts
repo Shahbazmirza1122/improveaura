@@ -157,6 +157,17 @@ export interface PageSection {
     metaTitle?: string;
     metaDescription?: string;
     metaKeywords?: string;
+    // Display order among sections sharing the same pageTarget (ascending,
+    // lower first) — set via drag-reorder in components/PageSectionBuilder.tsx.
+    // Missing on a section that predates this feature, or on one that's
+    // never been reordered — those fall back to created_at ordering.
+    order?: number;
+    // Soft-delete timestamp (ISO string) — set instead of actually deleting
+    // the row when an admin clicks Delete (components/PageSectionBuilder.tsx).
+    // A trashed section never shows on the live site (hooks/usePageSections.ts)
+    // or in the main Sections/Pages list, but is restorable (or permanently
+    // deletable) from Admin > Trash (components/TrashTab.tsx).
+    trashedAt?: string;
     [key: string]: any;
   };
 }

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Settings, KeyRound, UserPlus, LogOut, Crown, Share2 } from "lucide-react";
+import { Settings, KeyRound, UserPlus, Crown, Share2 } from "lucide-react";
 import { AdminSession } from "../lib/adminAuth";
 import { AdminAccessManager } from "./AdminAccessManager";
 import { ChangePasswordForm } from "./ChangePasswordForm";
@@ -7,13 +7,12 @@ import { SocialLinksManager } from "./SocialLinksManager";
 
 interface SettingsTabProps {
   session: AdminSession;
-  onLogout: () => void;
   onNotification?: (msg: string) => void;
 }
 
 type SettingsSubTab = "password" | "invite" | "social";
 
-export const SettingsTab: React.FC<SettingsTabProps> = ({ session, onLogout, onNotification }) => {
+export const SettingsTab: React.FC<SettingsTabProps> = ({ session, onNotification }) => {
   const [subTab, setSubTab] = useState<SettingsSubTab>("password");
 
   const tabs: { key: SettingsSubTab; label: string; icon: React.ElementType }[] = [
@@ -59,14 +58,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ session, onLogout, onN
               {tab.label}
             </button>
           ))}
-          <button
-            type="button"
-            onClick={onLogout}
-            className="flex items-center gap-2 px-5 py-4 text-sm font-bold whitespace-nowrap border-b-2 border-transparent text-red-500 hover:text-red-700 hover:bg-red-50 transition-colors ml-auto"
-          >
-            <LogOut size={16} />
-            Logout
-          </button>
         </div>
 
         <div className={subTab === "password" ? "p-6" : ""}>

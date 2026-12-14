@@ -106,7 +106,14 @@ export async function submitSpiritualRequest(
   // 3. Send confirmation email to the requester
   if (data.email && data.email.trim()) {
     try {
-      await sendFormConfirmationEmail(data.email.trim(), data.fullName);
+      await sendFormConfirmationEmail(data.email.trim(), data.fullName, {
+        'Full Name': data.fullName,
+        "Mother's Name": data.motherName,
+        'Date of Birth': data.dob,
+        'Email Address': data.email,
+        Purpose: data.purpose,
+        Message: data.message,
+      });
     } catch (err) {
       console.warn('Failed to send spiritual request confirmation email:', err);
     }

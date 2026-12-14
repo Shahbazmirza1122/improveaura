@@ -212,5 +212,8 @@
     "metaPixelId": "",
     "tiktokPixelId": "",
     "pinterestTagId": ""
-  }
+  },
+  "homepageSections": {},
+  "homepageSectionOrder": [],
+  "homepageSectionsRemoved": []
 }

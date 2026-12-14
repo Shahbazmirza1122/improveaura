@@ -64,7 +64,11 @@ const ServicesPage: React.FC = () => {
   const [consultPhone, setConsultPhone] = useState("");
   const [consultPhoneCountry, setConsultPhoneCountry] = useState<CountryCode>(DEFAULT_COUNTRY);
   const [consultPhoneError, setConsultPhoneError] = useState("");
+  const [consultPhoneConfirm, setConsultPhoneConfirm] = useState("");
+  const [consultPhoneConfirmError, setConsultPhoneConfirmError] = useState("");
   const [consultEmail, setConsultEmail] = useState("");
+  const [consultEmailConfirm, setConsultEmailConfirm] = useState("");
+  const [consultEmailConfirmError, setConsultEmailConfirmError] = useState("");
   const [consultCity, setConsultCity] = useState("");
   const [consultCountryObj, setConsultCountryObj] = useState<CountryCode | null>(null);
   const [consultPurpose, setConsultPurpose] = useState("");
@@ -76,6 +80,32 @@ const ServicesPage: React.FC = () => {
     setIsConsultModalOpen(true);
   };
 
+  // Blank-slate the form every time it's opened, so leftover text from a
+  // previous visit (or one the user abandoned without submitting) never
+  // shows up looking like it "auto-filled" itself.
+  const resetConsultFields = () => {
+    setConsultName("");
+    setConsultMotherName("");
+    setConsultDob("");
+    setConsultPhone("");
+    setConsultPhoneCountry(DEFAULT_COUNTRY);
+    setConsultPhoneError("");
+    setConsultPhoneConfirm("");
+    setConsultPhoneConfirmError("");
+    setConsultEmail("");
+    setConsultEmailConfirm("");
+    setConsultEmailConfirmError("");
+    setConsultCity("");
+    setConsultCountryObj(null);
+    setConsultPurpose("");
+    setConsultMessage("");
+  };
+
+  useEffect(() => {
+    if (isConsultModalOpen) resetConsultFields();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isConsultModalOpen]);
+
   const handleConsultSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -85,6 +115,18 @@ const ServicesPage: React.FC = () => {
       return;
     }
     setConsultPhoneError("");
+
+    if (consultPhone !== consultPhoneConfirm) {
+      setConsultPhoneConfirmError("Phone numbers do not match.");
+      return;
+    }
+    setConsultPhoneConfirmError("");
+
+    if (consultEmail.trim().toLowerCase() !== consultEmailConfirm.trim().toLowerCase()) {
+      setConsultEmailConfirmError("Email addresses do not match.");
+      return;
+    }
+    setConsultEmailConfirmError("");
 
     setIsConsultSubmitting(true);
 
@@ -108,17 +150,7 @@ const ServicesPage: React.FC = () => {
     setIsConsultModalOpen(false);
     setIsSuccessModalOpen(true);
 
-    setConsultName("");
-    setConsultMotherName("");
-    setConsultDob("");
-    setConsultPhone("");
-    setConsultPhoneCountry(DEFAULT_COUNTRY);
-    setConsultPhoneError("");
-    setConsultEmail("");
-    setConsultCity("");
-    setConsultCountryObj(null);
-    setConsultPurpose("");
-    setConsultMessage("");
+    resetConsultFields();
   };
 
   const services = [
@@ -275,12 +307,12 @@ const ServicesPage: React.FC = () => {
 
       {/* Consultation Modal */}
       {isConsultModalOpen && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center px-4 animate-fade-in overflow-hidden">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center px-4 py-6 animate-fade-in overflow-hidden">
           <div
             className="absolute inset-0 bg-spirit-900/90 backdrop-blur-sm"
             onClick={() => setIsConsultModalOpen(false)}
           ></div>
-          <div className="bg-white rounded-3xl w-full max-w-2xl relative z-10 shadow-2xl overflow-hidden animate-fade-in-up border border-slate-100 max-h-[90vh] flex flex-col">
+          <div className="bg-white rounded-3xl w-full max-w-2xl relative z-10 shadow-2xl overflow-hidden animate-fade-in-up border border-slate-100 max-h-[85vh] flex flex-col">
             <div className="bg-spirit-900 px-6 py-4 flex items-center justify-center relative shrink-0">
               <div className="flex items-center gap-3">
                 <img
@@ -308,60 +340,94 @@ const ServicesPage: React.FC = () => {
               </button>
             </div>
             <div className="p-6 overflow-y-auto custom-scrollbar">
-              <form onSubmit={handleConsultSubmit} className="space-y-4">
-                <input
-                  type="text"
-                  required
-                  placeholder="Full Name"
-                  value={consultName}
-                  onChange={(e) => setConsultName(e.target.value)}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
-                />
-                <input
-                  type="text"
-                  required
-                  placeholder="Mother's Name"
-                  value={consultMotherName}
-                  onChange={(e) => setConsultMotherName(e.target.value)}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
-                />
-                <input
-                  type="date"
-                  required
-                  placeholder="Date of Birth"
-                  value={consultDob}
-                  onChange={(e) => setConsultDob(e.target.value)}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none text-slate-600"
-                />
-                <PhoneInput
-                  country={consultPhoneCountry}
-                  value={consultPhone}
-                  onCountryChange={(c) => {
-                    setConsultPhoneCountry(c);
-                    setConsultPhoneError("");
-                  }}
-                  onValueChange={(digits) => {
-                    setConsultPhone(digits);
-                    setConsultPhoneError("");
-                  }}
-                  onBlurValidate={() => {
-                    if (consultPhone && !isPhoneNumberValid(consultPhoneCountry, consultPhone)) {
-                      const expected = consultPhoneCountry.lengths.join(" or ");
-                      setConsultPhoneError(`Enter a valid ${expected}-digit number for ${consultPhoneCountry.name}.`);
-                    }
-                  }}
-                  placeholder="Phone Number"
-                  required
-                  error={consultPhoneError}
-                />
-                <input
-                  type="email"
-                  required
-                  placeholder="Email Address"
-                  value={consultEmail}
-                  onChange={(e) => setConsultEmail(e.target.value)}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
-                />
+              <form onSubmit={handleConsultSubmit} className="space-y-3" autoComplete="off">
+                <div className="grid grid-cols-2 gap-4">
+                  <input
+                    type="text"
+                    required
+                    placeholder="Full Name"
+                    value={consultName}
+                    onChange={(e) => setConsultName(e.target.value)}
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none"
+                  />
+                  <input
+                    type="text"
+                    required
+                    placeholder="Mother's Name"
+                    value={consultMotherName}
+                    onChange={(e) => setConsultMotherName(e.target.value)}
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <PhoneInput
+                    country={consultPhoneCountry}
+                    value={consultPhone}
+                    onCountryChange={(c) => {
+                      setConsultPhoneCountry(c);
+                      setConsultPhoneError("");
+                    }}
+                    onValueChange={(digits) => {
+                      setConsultPhone(digits);
+                      setConsultPhoneError("");
+                    }}
+                    onBlurValidate={() => {
+                      if (consultPhone && !isPhoneNumberValid(consultPhoneCountry, consultPhone)) {
+                        const expected = consultPhoneCountry.lengths.join(" or ");
+                        setConsultPhoneError(`Enter a valid ${expected}-digit number for ${consultPhoneCountry.name}.`);
+                      }
+                    }}
+                    placeholder="Phone Number"
+                    required
+                    dense
+                    error={consultPhoneError}
+                  />
+                  <div>
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      required
+                      autoComplete="off"
+                      placeholder="Re-enter Phone Number"
+                      value={consultPhoneConfirm}
+                      onChange={(e) => { setConsultPhoneConfirm(e.target.value.replace(/\D/g, '')); setConsultPhoneConfirmError(""); }}
+                      onPaste={(e) => { e.preventDefault(); setConsultPhoneConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      onCopy={(e) => { e.preventDefault(); setConsultPhoneConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      onCut={(e) => { e.preventDefault(); setConsultPhoneConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      onDrop={(e) => { e.preventDefault(); setConsultPhoneConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      className={`w-full px-4 py-2.5 bg-slate-50 border ${consultPhoneConfirmError ? 'border-red-400' : 'border-slate-200'} rounded-xl outline-none`}
+                    />
+                    {consultPhoneConfirmError && <p className="mt-1.5 text-xs text-red-500 font-medium">{consultPhoneConfirmError}</p>}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <input
+                    type="email"
+                    required
+                    placeholder="Email Address"
+                    value={consultEmail}
+                    onChange={(e) => setConsultEmail(e.target.value)}
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none"
+                  />
+                  <div>
+                    <input
+                      type="email"
+                      required
+                      autoComplete="off"
+                      placeholder="Re-enter Email Address"
+                      value={consultEmailConfirm}
+                      onChange={(e) => { setConsultEmailConfirm(e.target.value); setConsultEmailConfirmError(""); }}
+                      onPaste={(e) => { e.preventDefault(); setConsultEmailConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      onCopy={(e) => { e.preventDefault(); setConsultEmailConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      onCut={(e) => { e.preventDefault(); setConsultEmailConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      onDrop={(e) => { e.preventDefault(); setConsultEmailConfirmError("Copy-paste is not allowed. Please type it manually."); }}
+                      className={`w-full px-4 py-2.5 bg-slate-50 border ${consultEmailConfirmError ? 'border-red-400' : 'border-slate-200'} rounded-xl outline-none`}
+                    />
+                    {consultEmailConfirmError && <p className="mt-1.5 text-xs text-red-500 font-medium">{consultEmailConfirmError}</p>}
+                  </div>
+                </div>
 
                 <div className="grid grid-cols-2 gap-4">
                   <CountrySelect
@@ -369,6 +435,7 @@ const ServicesPage: React.FC = () => {
                     onChange={setConsultCountryObj}
                     placeholder="Country"
                     required
+                    dense
                   />
                   <CitySelect
                     countryIso2={consultCountryObj?.iso2}
@@ -376,25 +443,36 @@ const ServicesPage: React.FC = () => {
                     onChange={setConsultCity}
                     placeholder="City"
                     required
+                    dense
                   />
                 </div>
 
-                <input
-                  type="text"
-                  required
-                  placeholder="Purpose of Consultation"
-                  value={consultPurpose}
-                  onChange={(e) => setConsultPurpose(e.target.value)}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none"
-                />
+                <div className="grid grid-cols-2 gap-4">
+                  <input
+                    type="date"
+                    required
+                    placeholder="Date of Birth"
+                    value={consultDob}
+                    onChange={(e) => setConsultDob(e.target.value)}
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none text-slate-600"
+                  />
+                  <input
+                    type="text"
+                    required
+                    placeholder="Purpose of Consultation"
+                    value={consultPurpose}
+                    onChange={(e) => setConsultPurpose(e.target.value)}
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none"
+                  />
+                </div>
 
                 <textarea
                   required
-                  rows={4}
+                  rows={3}
                   placeholder="Briefly describe your situation..."
                   value={consultMessage}
                   onChange={(e) => setConsultMessage(e.target.value)}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none resize-none"
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none resize-none"
                 ></textarea>
 
                 <button

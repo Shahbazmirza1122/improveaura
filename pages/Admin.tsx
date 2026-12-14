@@ -6,6 +6,7 @@ import {
   PenTool,
   Save,
   Trash2,
+  LogOut,
   Plus,
   CircleCheck,
   Pencil,
@@ -67,7 +68,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { BlogPost } from "../types";
-import { slugify } from "../lib/slug";
+import { slugify, getBlogPostUrl, getProductUrl } from "../lib/slug";
 import { extractPlainText } from "../lib/seoText";
 import TagsInput from "../components/TagsInput";
 import SeoSnippetPreview from "../components/SeoSnippetPreview";
@@ -86,6 +87,7 @@ import { getFormLeadCategories } from "../services/formLeadCategoriesService";
 import ArticlePreviewModal from "../components/ArticlePreviewModal";
 import ProductPreviewModal from "../components/ProductPreviewModal";
 import PageSectionBuilder from "../components/PageSectionBuilder";
+import TrashTab from "../components/TrashTab";
 import { UsersTab } from "../components/UsersTab";
 import { EmailTab } from "../components/EmailTab";
 import { OrdersTab } from "../components/OrdersTab";
@@ -221,7 +223,7 @@ const Admin: React.FC = () => {
   const [password, setPassword] = useState("");
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [activeTab, setActiveTab] = useState<
-    "blog" | "duaa" | "products" | "orders" | "services" | "testimonials" | "faqs" | "reviews" | "database" | "sections" | "pages" | "banners" | "nav_menus" | "users" | "email" | "pray_community" | "donations" | "spiritual_requests" | "analytics" | "settings"
+    "blog" | "duaa" | "products" | "orders" | "services" | "testimonials" | "faqs" | "reviews" | "database" | "sections" | "pages" | "banners" | "nav_menus" | "users" | "email" | "pray_community" | "donations" | "spiritual_requests" | "analytics" | "settings" | "trash"
   >("analytics");
   // "Spiritual Requests" is a parent tab with a dropdown of per-service
   // sub-categories (Dua, Wazaif, Istikhara, ...) — the exact same categories
@@ -412,7 +414,9 @@ const Admin: React.FC = () => {
       coverCropY: parsedCoverCropY,
       coverCropWidth: parsedCoverCropWidth,
       coverCropHeight: parsedCoverCropHeight,
-      slug: parsedSlug || slugify(post.title || ""),
+      // Real `slug` column wins when set; the JSON-embedded one (parsedSlug)
+      // is only a fallback for posts saved before that column existed.
+      slug: post.slug || parsedSlug || slugify(post.title || ""),
       seoKeywords: parsedSeoKeywords || "",
       featuredPages: parsedFeaturedPages,
       tags: parsedTags,
@@ -446,6 +450,24 @@ const Admin: React.FC = () => {
     setIsLoading(false);
   };
 
+  // Keeps the real `slug` column unique without a DB round trip — `posts`
+  // state already holds every post, including the one being edited (so it's
+  // excluded by id). Appends -2, -3, ... on a collision, same idea as most
+  // CMS "slug already taken" auto-fixes.
+  const resolveUniqueBlogSlug = (desired: string, excludeId: string | null): string => {
+    const base = slugify(desired) || "post";
+    const taken = new Set(
+      posts
+        .filter((p) => p.id !== excludeId && p.category !== "_blog_category_")
+        .map((p) => p.slug)
+        .filter(Boolean)
+    );
+    if (!taken.has(base)) return base;
+    let n = 2;
+    while (taken.has(`${base}-${n}`)) n++;
+    return `${base}-${n}`;
+  };
+
   const handleSavePost = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -466,6 +488,8 @@ const Admin: React.FC = () => {
     }
 
     setIsSavingPost(true);
+
+    const finalSlug = resolveUniqueBlogSlug(blogForm.slug || blogForm.title, editPostId);
 
     const categoryExists = posts.some(
       (p) => p.category === "_blog_category_" && p.title === blogForm.category
@@ -492,39 +516,56 @@ const Admin: React.FC = () => {
       }
     }
 
+    const relatedIdsPayload = [JSON.stringify({
+      displayPage: blogForm.displayPage || "all",
+      displaySection: blogForm.displaySection || "all",
+      coverWidth: blogForm.coverWidth,
+      coverHeight: blogForm.coverHeight,
+      coverCropX: blogForm.coverCropX,
+      coverCropY: blogForm.coverCropY,
+      coverCropWidth: blogForm.coverCropWidth,
+      coverCropHeight: blogForm.coverCropHeight,
+      // Kept here too (redundant with the real `slug` column below) only so
+      // a site that hasn't run the slug column migration yet still has it
+      // saved somewhere, via the fallback retry below.
+      slug: finalSlug,
+      seoKeywords: blogForm.seoKeywords || "",
+      featuredPages: blogForm.featuredPages || [],
+      tags: blogForm.tags || [],
+      metaTitle: blogForm.metaTitle || "",
+      metaDescription: blogForm.metaDescription || "",
+      canonicalUrl: blogForm.canonicalUrl || "",
+      ogImage: blogForm.ogImage || "",
+      noindex: !!blogForm.noindex,
+    })];
+
+    // The `slug` column is a recent addition — a site that hasn't run that
+    // migration yet would otherwise fail to save posts at all. Retry once
+    // without it so saving keeps working either way (the slug then still
+    // round-trips through related_ids above until the column is added).
+    const isMissingSlugColumn = (error: any): boolean =>
+      error?.code === "PGRST204" || (/column/i.test(error?.message || "") && /\bslug\b/i.test(error?.message || ""));
+
     if (editPostId) {
-      const { error } = await supabase
+      const basePayload = {
+        title: blogForm.title,
+        excerpt: blogForm.excerpt,
+        content: blogForm.content,
+        author: blogForm.author,
+        date: blogForm.date,
+        image_url: blogForm.imageUrl,
+        category: blogForm.category,
+        status: blogForm.status,
+        related_ids: relatedIdsPayload,
+      };
+      let { error } = await supabase
         .from("posts")
-        .update({
-          title: blogForm.title,
-          excerpt: blogForm.excerpt,
-          content: blogForm.content,
-          author: blogForm.author,
-          date: blogForm.date,
-          image_url: blogForm.imageUrl,
-          category: blogForm.category,
-          status: blogForm.status,
-          related_ids: [JSON.stringify({
-            displayPage: blogForm.displayPage || "all",
-            displaySection: blogForm.displaySection || "all",
-            coverWidth: blogForm.coverWidth,
-            coverHeight: blogForm.coverHeight,
-            coverCropX: blogForm.coverCropX,
-            coverCropY: blogForm.coverCropY,
-            coverCropWidth: blogForm.coverCropWidth,
-            coverCropHeight: blogForm.coverCropHeight,
-            slug: blogForm.slug || slugify(blogForm.title),
-            seoKeywords: blogForm.seoKeywords || "",
-            featuredPages: blogForm.featuredPages || [],
-            tags: blogForm.tags || [],
-            metaTitle: blogForm.metaTitle || "",
-            metaDescription: blogForm.metaDescription || "",
-            canonicalUrl: blogForm.canonicalUrl || "",
-            ogImage: blogForm.ogImage || "",
-            noindex: !!blogForm.noindex,
-          })],
-        })
+        .update({ ...basePayload, slug: finalSlug })
         .eq("id", editPostId);
+
+      if (error && isMissingSlugColumn(error)) {
+        ({ error } = await supabase.from("posts").update(basePayload).eq("id", editPostId));
+      }
 
       if (error) {
         console.warn("Error updating post: " + error.message);
@@ -540,37 +581,22 @@ const Admin: React.FC = () => {
         setTimeout(() => setNotification(null), 3000);
       }
     } else {
-      const { error } = await supabase.from("posts").insert([
-        {
-          title: blogForm.title,
-          excerpt: blogForm.excerpt,
-          content: blogForm.content,
-          author: blogForm.author,
-          date: blogForm.date,
-          image_url: blogForm.imageUrl,
-          category: blogForm.category,
-          status: blogForm.status,
-          related_ids: [JSON.stringify({
-            displayPage: blogForm.displayPage || "all",
-            displaySection: blogForm.displaySection || "all",
-            coverWidth: blogForm.coverWidth,
-            coverHeight: blogForm.coverHeight,
-            coverCropX: blogForm.coverCropX,
-            coverCropY: blogForm.coverCropY,
-            coverCropWidth: blogForm.coverCropWidth,
-            coverCropHeight: blogForm.coverCropHeight,
-            slug: blogForm.slug || slugify(blogForm.title),
-            seoKeywords: blogForm.seoKeywords || "",
-            featuredPages: blogForm.featuredPages || [],
-            tags: blogForm.tags || [],
-            metaTitle: blogForm.metaTitle || "",
-            metaDescription: blogForm.metaDescription || "",
-            canonicalUrl: blogForm.canonicalUrl || "",
-            ogImage: blogForm.ogImage || "",
-            noindex: !!blogForm.noindex,
-          })],
-        },
-      ]);
+      const basePayload = {
+        title: blogForm.title,
+        excerpt: blogForm.excerpt,
+        content: blogForm.content,
+        author: blogForm.author,
+        date: blogForm.date,
+        image_url: blogForm.imageUrl,
+        category: blogForm.category,
+        status: blogForm.status,
+        related_ids: relatedIdsPayload,
+      };
+      let { error } = await supabase.from("posts").insert([{ ...basePayload, slug: finalSlug }]);
+
+      if (error && isMissingSlugColumn(error)) {
+        ({ error } = await supabase.from("posts").insert([basePayload]));
+      }
 
       if (error) {
         console.warn("Error creating post: " + error.message);
@@ -2821,6 +2847,8 @@ create table if not exists public.posts (
   is_latest boolean default false,
   related_ids text[]
 );
+alter table public.posts add column if not exists slug text;
+create unique index if not exists posts_slug_idx on public.posts (slug) where slug is not null;
 -- Enable RLS for Posts (Drop first to avoid duplication errors)
 alter table public.posts enable row level security;
 drop policy if exists "Enable all access for all users" on public.posts;
@@ -3079,6 +3107,24 @@ create policy "Enable all access for all users" on public.posts for all using (t
                 <Settings size={18} className="shrink-0 transition-transform duration-200 group-hover:scale-150" />
                 {isSidebarOpen && <span className="whitespace-nowrap">Settings</span>}
               </button>
+              {canAccessAdminTab(adminSession, "trash") && (
+                <button
+                  onClick={() => setActiveTab("trash")}
+                  className={`group w-full flex items-center ${isSidebarOpen ? "gap-3 px-4" : "justify-center"} py-3 rounded-xl font-sans font-extrabold text-sm transition-colors ${activeTab === "trash" ? "bg-spirit-700 text-white" : "text-spirit-200 hover:bg-spirit-800"}`}
+                  title="Trash"
+                >
+                  <Trash2 size={18} className="shrink-0 transition-transform duration-200 group-hover:scale-150" />
+                  {isSidebarOpen && <span className="whitespace-nowrap">Trash</span>}
+                </button>
+              )}
+              <button
+                onClick={handleLogout}
+                className={`group w-full flex items-center ${isSidebarOpen ? "gap-3 px-4" : "justify-center"} py-3 rounded-xl font-sans font-extrabold text-sm transition-colors text-red-300 hover:bg-red-950/40 hover:text-red-200`}
+                title="Logout"
+              >
+                <LogOut size={18} className="shrink-0 transition-transform duration-200 group-hover:scale-150" />
+                {isSidebarOpen && <span className="whitespace-nowrap">Logout</span>}
+              </button>
             </div>
           </nav>
         </div>
@@ -3157,14 +3203,14 @@ create policy "Enable all access for all users" on public.posts for all using (t
 
         {/* SECTIONS TAB */}
         {activeTab === "sections" && (
-          <PageSectionBuilder />
+          <PageSectionBuilder onNavigateTab={(tab) => setActiveTab(tab as typeof activeTab)} />
         )}
 
         {/* PAGES TAB: build any page layout with the same visual builder,
             then attach it to a menu or sub-menu item ("Add to Menu" on each
             custom page). */}
         {activeTab === "pages" && (
-          <PageSectionBuilder defaultTab="custom_pages" />
+          <PageSectionBuilder defaultTab="custom_pages" onNavigateTab={(tab) => setActiveTab(tab as typeof activeTab)} />
         )}
 
         {/* BANNERS TAB */}
@@ -3203,17 +3249,19 @@ create policy "Enable all access for all users" on public.posts for all using (t
           <EmailTab />
         )}
 
-        {/* SETTINGS TAB (account, admin access, logout) */}
+        {/* SETTINGS TAB (account, admin access) */}
         {activeTab === "settings" && adminSession && (
           <SettingsTab
             session={adminSession}
-            onLogout={handleLogout}
             onNotification={(msg) => {
               setNotification(msg);
               setTimeout(() => setNotification(null), 3000);
             }}
           />
         )}
+
+        {/* TRASH TAB */}
+        {activeTab === "trash" && <TrashTab />}
 
         {/* ORDERS TAB */}
         {activeTab === "orders" && (
@@ -3373,6 +3421,15 @@ create policy "Enable all access for all users" on public.posts for all using (t
                             </td>
                             <td className="p-4 text-right">
                               <div className="flex justify-end gap-2">
+                                <a
+                                  href={getBlogPostUrl(post)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="p-2 text-gray-500 hover:text-spirit-600 hover:bg-spirit-50 rounded transition"
+                                  title="View Post"
+                                >
+                                  <Eye className="w-4 h-4" />
+                                </a>
                                 <button
                                   onClick={() => handleEditPost(post)}
                                   className="p-2 text-gray-500 hover:text-spirit-600 hover:bg-spirit-50 rounded transition"
@@ -3746,7 +3803,7 @@ create policy "Enable all access for all users" on public.posts for all using (t
                         <SeoSnippetPreview
                           title={blogForm.metaTitle || blogForm.title}
                           description={blogForm.metaDescription || blogForm.excerpt}
-                          url={`${typeof window !== "undefined" ? window.location.origin : ""}/blog/${editPostId || blogForm.slug || "new-post"}`}
+                          url={`${typeof window !== "undefined" ? window.location.origin : ""}/blog/${slugify(blogForm.slug || blogForm.title) || "new-post"}`}
                         />
 
                         <SeoChecklist
@@ -4841,6 +4898,15 @@ create policy "Enable all access for all users" on public.posts for all using (t
                                 </td>
                                 <td className="px-6 py-3.5 text-right whitespace-nowrap">
                                   <div className="flex items-center justify-end space-x-1">
+                                    <a
+                                      href={getProductUrl(product)}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="p-1.5 text-gray-400 hover:text-spirit-600 hover:bg-spirit-50 rounded-lg transition cursor-pointer"
+                                      title="View Product"
+                                    >
+                                      <Eye size={16} />
+                                    </a>
                                     <button
                                       onClick={() => handleEditProduct(product)}
                                       className="p-1.5 text-gray-400 hover:text-spirit-600 hover:bg-spirit-50 rounded-lg transition cursor-pointer"

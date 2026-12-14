@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
+import { getBlogPostUrl } from '../lib/slug';
 
 interface Props {
   heading?: string;
@@ -12,6 +13,7 @@ interface Props {
 
 interface MatchedPost {
   id: string;
+  slug?: string;
   title: string;
   excerpt: string;
   author: string;
@@ -63,6 +65,7 @@ const BlogPostsWidget: React.FC<Props> = ({ heading, mode = 'category', category
         setPosts(
           (matched as any[]).map((p: any) => ({
             id: p.id,
+            slug: p.slug,
             title: p.title,
             excerpt: p.excerpt,
             author: p.author,
@@ -93,7 +96,7 @@ const BlogPostsWidget: React.FC<Props> = ({ heading, mode = 'category', category
         {posts.slice(0, 6).map((p) => (
           <Link
             key={p.id}
-            to={`/blog/${p.id}`}
+            to={getBlogPostUrl(p)}
             className="group block bg-white rounded-2xl shadow-sm hover:shadow-lg transition overflow-hidden border border-accent-50 no-underline"
           >
             <div className="h-44 overflow-hidden">

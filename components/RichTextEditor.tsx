@@ -69,7 +69,7 @@ import {
 import Cropper, { type Area } from "react-easy-crop";
 import { supabase } from "../lib/supabase";
 import { getCoverImageStyle, type CoverCrop } from "../lib/coverImageCrop";
-import { getProductUrl } from "../lib/slug";
+import { getProductUrl, getBlogPostUrl } from "../lib/slug";
 import { stripHtml } from "../lib/html";
 import {
   BUTTON_SIZE_PADDING,
@@ -1331,7 +1331,7 @@ const RichTextEditor: React.FC<RichTextEditorProps> = ({
   const [blogPostsMode, setBlogPostsMode] = useState<"manual" | "category">("category");
   const [blogCategories, setBlogCategories] = useState<string[]>([]);
   const [blogPostsCategory, setBlogPostsCategory] = useState("");
-  const [publishedPosts, setPublishedPosts] = useState<{ id: string; title: string; excerpt: string; author: string; date: string; imageUrl: string; category: string }[]>([]);
+  const [publishedPosts, setPublishedPosts] = useState<{ id: string; slug?: string; title: string; excerpt: string; author: string; date: string; imageUrl: string; category: string }[]>([]);
   const [selectedBlogPostIds, setSelectedBlogPostIds] = useState<string[]>([]);
   const [mediaType, setMediaType] = useState<"image" | "video" | null>(null);
   
@@ -1570,6 +1570,7 @@ const RichTextEditor: React.FC<RichTextEditorProps> = ({
               .filter((p: any) => p.status === "published" && !RESERVED_CATEGORIES.includes(p.category))
               .map((p: any) => ({
                 id: p.id,
+                slug: p.slug,
                 title: p.title,
                 excerpt: p.excerpt,
                 author: p.author,
@@ -2674,7 +2675,7 @@ const RichTextEditor: React.FC<RichTextEditorProps> = ({
   // responsive row of cards (1 col on mobile, up to 3 across on larger
   // screens) matching the look of the public blog's own article cards.
   const buildBlogPostsEmbedHtml = (
-    posts: { id: string; title: string; excerpt: string; author: string; date: string; imageUrl: string; category: string }[],
+    posts: { id: string; slug?: string; title: string; excerpt: string; author: string; date: string; imageUrl: string; category: string }[],
   ): string => {
     const cardsHtml = posts
       .map((p) => {
@@ -2683,8 +2684,9 @@ const RichTextEditor: React.FC<RichTextEditorProps> = ({
         const safeCategory = escapeHtmlText(p.category || "Wisdom");
         const safeExcerpt = escapeHtmlText(stripHtml(p.excerpt || ""));
         const safeMeta = escapeHtmlText(`${p.author || ""} • ${p.date || ""}`);
+        const safeHref = escapeHtmlAttr(getBlogPostUrl(p));
         return `
-      <a href="/blog/${p.id}" class="blog-posts-embed-card no-underline" style="display:block;background:#fff;border-radius:16px;overflow:hidden;border:1px solid #fde8ee;box-shadow:0 1px 2px rgba(0,0,0,0.05);">
+      <a href="${safeHref}" class="blog-posts-embed-card no-underline" style="display:block;background:#fff;border-radius:16px;overflow:hidden;border:1px solid #fde8ee;box-shadow:0 1px 2px rgba(0,0,0,0.05);">
         <div style="height:160px;overflow:hidden;">
           <img src="${safeImage}" alt="${safeTitle}" style="width:100%;height:100%;object-fit:cover;margin:0;border-radius:0;box-shadow:none;" />
         </div>

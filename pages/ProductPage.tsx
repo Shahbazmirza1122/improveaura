@@ -256,6 +256,9 @@ const ProductPage: React.FC = () => {
     const description = product.metaDescription || stripHtml(product.description);
     if (description) setMetaTag('description', description);
     if (product.seoKeywords) setMetaTag('keywords', product.seoKeywords);
+    // Product pages are reached via the store/cart flow rather than surfaced
+    // in the public nav/homepage, so kept out of search results.
+    setMetaTag('robots', 'noindex, nofollow');
 
     return () => {
       document.title = previousTitle;

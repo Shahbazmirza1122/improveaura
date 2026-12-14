@@ -48,6 +48,7 @@ export const ADMIN_TAB_OPTIONS: { key: string; label: string }[] = [
   { key: "users", label: "Users" },
   { key: "email", label: "Email" },
   { key: "database", label: "Database Setup" },
+  { key: "trash", label: "Trash" },
 ];
 
 export function canAccessAdminTab(session: AdminSession | null, tab: string): boolean {

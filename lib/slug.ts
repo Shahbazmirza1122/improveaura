@@ -25,3 +25,27 @@ export function getProductSlug(product: SluggableProduct): string {
 export function getProductUrl(product: SluggableProduct): string {
   return `/product/${getProductSlug(product)}`;
 }
+
+interface SluggableBlogPost {
+  id: string | number;
+  slug?: string | null;
+  title?: string;
+}
+
+/**
+ * The canonical slug for a blog post. Unlike products (always derived from
+ * the name), a blog post's custom/admin-typed slug always wins when set —
+ * that's the whole point of letting an admin type their own — falling back
+ * to one derived from the title, and finally to its id.
+ */
+export function getBlogPostSlug(post: SluggableBlogPost): string {
+  const custom = post.slug ? slugify(post.slug) : "";
+  if (custom) return custom;
+  const fromTitle = post.title ? slugify(post.title) : "";
+  return fromTitle || String(post.id);
+}
+
+/** The canonical blog-post URL path, e.g. "/blog/finding-stillness-silent-heart". */
+export function getBlogPostUrl(post: SluggableBlogPost): string {
+  return `/blog/${getBlogPostSlug(post)}`;
+}

@@ -107,13 +107,26 @@ export function usePageSections(pageTarget: string) {
         const normTarget = pageTarget.trim().toLowerCase();
         const filtered = combinedSections.filter((sec) => {
           if (!sec || sec.status === 'draft') return false;
+          // Trashed (soft-deleted, Admin > Sections) — never shows on the
+          // live site, restorable from Admin > Trash.
+          if (sec.config?.trashedAt) return false;
           const target = (sec.pageTarget || '').trim().toLowerCase();
-          
+
           if (target === 'all') return true;
           if (target === normTarget) return true;
           if (normTarget.startsWith('/') && target === normTarget.substring(1)) return true;
           if (!normTarget.startsWith('/') && target === `/${normTarget}`) return true;
           return false;
+        });
+
+        // Admin drag-reorder (PageSectionBuilder) sets config.order; sections
+        // that have never been reordered (undefined) sort after any that
+        // have, keeping the prior created_at-desc order among themselves —
+        // Array#sort is stable, so that relative order survives this sort.
+        filtered.sort((a, b) => {
+          const orderA = typeof a.config?.order === 'number' ? a.config.order : Infinity;
+          const orderB = typeof b.config?.order === 'number' ? b.config.order : Infinity;
+          return orderA - orderB;
         });
 
         setSections(filtered);

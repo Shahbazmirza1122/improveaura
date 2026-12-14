@@ -61,7 +61,7 @@ const AppContent = () => {
           <Route path="/service-category/:id" element={<ServiceCategoryPage />} />
           <Route path="/store" element={<StorePage />} />
           <Route path="/blog" element={<Blog />} />
-          <Route path="/blog/:id" element={<BlogPostPage />} />
+          <Route path="/blog/:slug" element={<BlogPostPage />} />
           <Route path="/product/:slug" element={<ProductPage />} />
           <Route path="/cart" element={<CartPage />} />
           <Route path="/orders" element={<Navigate to="/dashboard?tab=orders" replace />} />

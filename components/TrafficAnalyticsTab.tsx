@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   TrendingUp,
   Eye,
@@ -54,6 +54,7 @@ interface AnalyticsEvent {
   ip_address?: string | null;
   country?: string | null;
   country_code?: string | null;
+  duration_seconds?: number | null;
 }
 
 interface TrafficAnalyticsTabProps {
@@ -81,6 +82,14 @@ function slugifyTitle(title: string): string {
     .replace(/\s+/g, "-")
     .replace(/-+/g, "-")
     .slice(0, 60);
+}
+
+function formatDuration(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || seconds < 0) return "—";
+  if (seconds < 60) return `${seconds}s`;
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return s > 0 ? `${m}m ${s}s` : `${m}m`;
 }
 
 function startOfDay(d: Date): Date {
@@ -162,13 +171,21 @@ create index if not exists analytics_events_created_at_idx on public.analytics_e
 -- a table created before these columns existed.
 alter table public.analytics_events add column if not exists ip_address text;
 alter table public.analytics_events add column if not exists country text;
-alter table public.analytics_events add column if not exists country_code text;`;
+alter table public.analytics_events add column if not exists country_code text;
+-- How long (in seconds) the visitor stayed on that page — reported by the
+-- browser when it leaves/hides the tab, so it's filled in a moment after
+-- the pageview row itself is inserted.
+alter table public.analytics_events add column if not exists duration_seconds integer;`;
 
 // Just the three new columns, for a site that already has analytics_events
 // set up from before this feature existed and only needs the upgrade.
 const GEO_COLUMNS_SQL = `alter table public.analytics_events add column if not exists ip_address text;
 alter table public.analytics_events add column if not exists country text;
 alter table public.analytics_events add column if not exists country_code text;`;
+
+// Just the duration column, for a site that already has ip/country tracking
+// set up and only needs the time-on-page upgrade.
+const DURATION_COLUMN_SQL = `alter table public.analytics_events add column if not exists duration_seconds integer;`;
 
 interface IntegrationConfig {
   key: keyof TrackingIntegrations;
@@ -274,6 +291,7 @@ const TrafficAnalyticsTab: React.FC<TrafficAnalyticsTabProps> = ({ onNotificatio
   const [tableMissing, setTableMissing] = useState(false);
   const [copiedSql, setCopiedSql] = useState(false);
   const [copiedGeoSql, setCopiedGeoSql] = useState(false);
+  const [copiedDurationSql, setCopiedDurationSql] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
   const [expandedBlogPath, setExpandedBlogPath] = useState<string | null>(null);
   const [blogVisitorFilter, setBlogVisitorFilter] = useState<"all" | "human" | "bot">("all");
@@ -334,23 +352,23 @@ const TrafficAnalyticsTab: React.FC<TrafficAnalyticsTabProps> = ({ onNotificatio
 
   const currentLabel = RANGE_OPTIONS.find((r) => r.key === rangeKey)?.label || "Select range";
 
-  useEffect(() => {
-    if (!resolvedRange) {
-      setEvents([]);
-      setPreviousEvents([]);
-      setLoading(false);
-      return;
-    }
-    if (!session) {
-      setEvents([]);
-      setPreviousEvents([]);
-      setLoading(false);
-      return;
-    }
-    let cancelled = false;
-    const { start, end } = resolvedRange;
-    const fetchEvents = async () => {
-      setLoading(true);
+  // Guards against a slower, older request (e.g. a background poll) overwriting
+  // state after a newer one (e.g. the user clicking Refresh) has already landed.
+  const requestIdRef = useRef(0);
+
+  const fetchEvents = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      if (!resolvedRange || !session) {
+        setEvents([]);
+        setPreviousEvents([]);
+        setLoading(false);
+        return;
+      }
+      const myRequestId = ++requestIdRef.current;
+      const { start, end } = resolvedRange;
+      // Silent (polling) refreshes skip the loading skeleton — only a manual
+      // Refresh click or an actual range change should blank the dashboard.
+      if (!opts?.silent) setLoading(true);
       const duration = end.getTime() - start.getTime();
       const prevStart = new Date(start.getTime() - duration).toISOString();
 
@@ -365,26 +383,41 @@ const TrafficAnalyticsTab: React.FC<TrafficAnalyticsTabProps> = ({ onNotificatio
           filters: { gte_created_at: prevStart, lt_created_at: end.toISOString() },
         });
 
-        if (cancelled) return;
+        if (requestIdRef.current !== myRequestId) return;
         setTableMissing(false);
         const all = (data || []) as AnalyticsEvent[];
         setEvents(all.filter((e) => new Date(e.created_at).getTime() >= start.getTime()));
         setPreviousEvents(all.filter((e) => new Date(e.created_at).getTime() < start.getTime()));
       } catch (e: any) {
-        if (cancelled) return;
+        if (requestIdRef.current !== myRequestId) return;
         const missing = String(e?.code) === "42P01" || String(e?.message || "").includes("does not exist");
         setTableMissing(missing);
         setEvents([]);
         setPreviousEvents([]);
       } finally {
-        if (!cancelled) setLoading(false);
+        if (requestIdRef.current === myRequestId && !opts?.silent) setLoading(false);
       }
-    };
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [resolvedRange?.start.getTime(), resolvedRange?.end.getTime(), session]
+  );
+
+  useEffect(() => {
     fetchEvents();
-    return () => {
-      cancelled = true;
-    };
-  }, [resolvedRange?.start.getTime(), resolvedRange?.end.getTime(), refreshTick, session]);
+  }, [fetchEvents, refreshTick]);
+
+  // Live updating — silently re-polls in the background so new visits (and
+  // their duration, once reported) show up without the admin having to hit
+  // Refresh. Paused while this browser tab isn't the visible one, so an
+  // admin panel left open in a background tab doesn't poll forever.
+  useEffect(() => {
+    if (subTab !== "overview" || tableMissing) return;
+    const POLL_MS = 15000;
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") fetchEvents({ silent: true });
+    }, POLL_MS);
+    return () => clearInterval(interval);
+  }, [fetchEvents, subTab, tableMissing]);
 
   const stats = useMemo(() => {
     const human = events.filter((e) => !e.is_bot);
@@ -469,6 +502,7 @@ const TrafficAnalyticsTab: React.FC<TrafficAnalyticsTabProps> = ({ onNotificatio
   // "country", the analytics_events table predates this feature and needs
   // the ALTER TABLE migration run before any geo data will show up.
   const hasGeoColumns = events.length === 0 || "country" in events[0];
+  const hasDurationColumn = events.length === 0 || "duration_seconds" in events[0];
 
   const blogStats = useMemo(() => {
     // Unlike the rest of this dashboard, bot visits are intentionally kept
@@ -558,6 +592,13 @@ const TrafficAnalyticsTab: React.FC<TrafficAnalyticsTabProps> = ({ onNotificatio
     navigator.clipboard.writeText(GEO_COLUMNS_SQL).then(() => {
       setCopiedGeoSql(true);
       setTimeout(() => setCopiedGeoSql(false), 2000);
+    });
+  };
+
+  const copyDurationSql = () => {
+    navigator.clipboard.writeText(DURATION_COLUMN_SQL).then(() => {
+      setCopiedDurationSql(true);
+      setTimeout(() => setCopiedDurationSql(false), 2000);
     });
   };
 
@@ -707,12 +748,21 @@ const TrafficAnalyticsTab: React.FC<TrafficAnalyticsTabProps> = ({ onNotificatio
                     </div>
                   )}
                 </div>
-                <button
-                  onClick={() => setRefreshTick((t) => t + 1)}
-                  className="flex items-center gap-1.5 text-xs font-bold text-gray-500 hover:text-spirit-700 transition"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
-                </button>
+                <div className="flex items-center gap-3">
+                  <span className="hidden sm:flex items-center gap-1 text-[11px] font-bold text-gray-400" title="This dashboard polls for new data every 15 seconds">
+                    <span className="relative flex w-1.5 h-1.5">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75" />
+                      <span className="relative inline-flex rounded-full w-1.5 h-1.5 bg-green-500" />
+                    </span>
+                    Live
+                  </span>
+                  <button
+                    onClick={() => setRefreshTick((t) => t + 1)}
+                    className="flex items-center gap-1.5 text-xs font-bold text-gray-500 hover:text-spirit-700 transition"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
+                  </button>
+                </div>
               </div>
 
               {rangeKey === "custom" && !resolvedRange && (
@@ -740,6 +790,34 @@ const TrafficAnalyticsTab: React.FC<TrafficAnalyticsTabProps> = ({ onNotificatio
                         >
                           {copiedGeoSql ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                           {copiedGeoSql ? "Copied" : "Copy"}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {hasGeoColumns && !hasDurationColumn && (
+                <div className="bg-white border border-amber-200 rounded-2xl p-6">
+                  <div className="flex items-start gap-3">
+                    <Database className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
+                    <div className="flex-1">
+                      <h4 className="text-sm font-bold text-spirit-900 mb-1">Add Time-on-Page Tracking</h4>
+                      <p className="text-xs text-gray-500 mb-3">
+                        Your <code className="bg-gray-100 px-1.5 py-0.5 rounded">analytics_events</code> table was
+                        set up before visit duration tracking existed. Run this once in the Supabase SQL editor to
+                        add it — existing data and tracking keep working either way.
+                      </p>
+                      <div className="relative max-w-xl text-left">
+                        <pre className="bg-spirit-950 text-spirit-100 text-[11px] leading-relaxed rounded-xl p-4 overflow-x-auto">
+                          {DURATION_COLUMN_SQL}
+                        </pre>
+                        <button
+                          onClick={copyDurationSql}
+                          className="absolute top-3 right-3 flex items-center gap-1 text-[11px] font-bold bg-white/10 hover:bg-white/20 text-white px-2 py-1 rounded-lg transition"
+                        >
+                          {copiedDurationSql ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                          {copiedDurationSql ? "Copied" : "Copy"}
                         </button>
                       </div>
                     </div>
@@ -896,7 +974,8 @@ const TrafficAnalyticsTab: React.FC<TrafficAnalyticsTabProps> = ({ onNotificatio
 
                     {pagesSubTab === "blog" && (
                       <p className="text-xs text-gray-400 mb-4 -mt-2">
-                        Click a post to see each visit's country, IP address, and whether it was a bot or a real visitor.
+                        Click a post to see each visit's country, IP address, time spent on the page, and whether it
+                        was a bot or a real visitor.
                       </p>
                     )}
 
@@ -1118,7 +1197,8 @@ const TrafficAnalyticsTab: React.FC<TrafficAnalyticsTabProps> = ({ onNotificatio
                                         <th className="pb-1.5 pr-4">Country</th>
                                         <th className="pb-1.5 pr-4">IP Address</th>
                                         <th className="pb-1.5 pr-4">Visitor</th>
-                                        <th className="pb-1.5">Device</th>
+                                        <th className="pb-1.5 pr-4">Device</th>
+                                        <th className="pb-1.5">Duration</th>
                                       </tr>
                                     </thead>
                                     <tbody>
@@ -1144,7 +1224,10 @@ const TrafficAnalyticsTab: React.FC<TrafficAnalyticsTabProps> = ({ onNotificatio
                                               </span>
                                             )}
                                           </td>
-                                          <td className="py-1.5 text-gray-500 whitespace-nowrap">{v.device}</td>
+                                          <td className="py-1.5 pr-4 text-gray-500 whitespace-nowrap">{v.device}</td>
+                                          <td className="py-1.5 text-gray-700 font-semibold whitespace-nowrap">
+                                            {formatDuration(v.duration_seconds)}
+                                          </td>
                                         </tr>
                                       ))}
                                     </tbody>

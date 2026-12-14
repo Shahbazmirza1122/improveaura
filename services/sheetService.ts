@@ -53,7 +53,7 @@ export const submitToGoogleSheet = async (
       "";
     if (email && email.trim() && email.trim().toLowerCase() !== "n/a") {
       try {
-        await sendFormConfirmationEmail(email.trim(), fullName.trim());
+        await sendFormConfirmationEmail(email.trim(), fullName.trim(), data);
       } catch (e) {
         console.warn("Failed to send form confirmation email:", e);
       }
@@ -74,10 +74,47 @@ export const submitToGoogleSheet = async (
   }
 };
 
+const escapeHtml = (value: string): string =>
+  value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+// Fields that are either redundant with the greeting/subject or internal
+// bookkeeping — not useful for the submitter to see echoed back to them.
+const CONFIRMATION_EMAIL_HIDDEN_FIELDS = new Set(['Timestamp', 'sheetName']);
+
+// Renders the submitted form fields as a simple key/value list for the
+// confirmation email, so the user can see exactly what they sent.
+const renderSubmittedDataRows = (data: Record<string, any>): string =>
+  Object.entries(data)
+    .filter(([key, value]) => {
+      if (CONFIRMATION_EMAIL_HIDDEN_FIELDS.has(key)) return false;
+      if (value === undefined || value === null) return false;
+      const str = String(value).trim();
+      return str !== '' && str.toLowerCase() !== 'n/a';
+    })
+    .map(([key, value]) => `
+      <p style="margin: 10px 0; font-size: 14px;">
+        <strong style="color: #64748b; display: inline-block; min-width: 160px; vertical-align: top;">${escapeHtml(key)}:</strong>
+        <span style="color: #334155; white-space: pre-wrap;">${escapeHtml(String(value))}</span>
+      </p>
+    `)
+    .join('');
+
 // Generic "we've received it" acknowledgement sent to whoever just filled out
 // any form on the site — not a status update, just confirmation it arrived.
-export const sendFormConfirmationEmail = async (toEmail: string, fullName?: string) => {
-  const greetingName = fullName && fullName.trim() ? fullName.trim() : 'there';
+// When the submitted field data is passed in, it's echoed back in the email
+// so the user can confirm exactly what they sent.
+export const sendFormConfirmationEmail = async (
+  toEmail: string,
+  fullName?: string,
+  data?: Record<string, any>
+) => {
+  const greetingName = fullName && fullName.trim() ? escapeHtml(fullName.trim()) : 'there';
+  const detailsRows = data ? renderSubmittedDataRows(data) : '';
 
   const htmlBody = `
     <div style="font-family: 'Georgia', serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background-color: #ffffff;">
@@ -87,7 +124,13 @@ export const sendFormConfirmationEmail = async (toEmail: string, fullName?: stri
       </div>
       <div style="padding: 30px; color: #334155;">
         <p>As-salamu alaykum <strong>${greetingName}</strong>,</p>
-        <p style="line-height: 1.6;">Your request has been received. Thanks for filling out this form — our spiritual team will reach out to you soon.</p>
+        <p style="line-height: 1.6;">We have received your message with the following information:</p>
+        ${detailsRows ? `
+        <div style="background-color: #f8fafc; padding: 20px; border-radius: 8px; margin: 20px 0; border: 1px solid #f1f5f9;">
+          ${detailsRows}
+        </div>
+        ` : ''}
+        <p style="line-height: 1.6;">Our spiritual team will reach out to you soon, In Sha Allah.</p>
         <div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid #e2e8f0; font-size: 12px; color: #94a3b8; text-align: center;">
           <p>&copy; ${new Date().getFullYear()} Improveaura.com. All rights reserved.</p>
         </div>

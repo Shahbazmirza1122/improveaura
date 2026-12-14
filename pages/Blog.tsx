@@ -5,6 +5,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { BlogPost } from '../types';
 import { supabase } from '../lib/supabase';
+import { getBlogPostUrl } from '../lib/slug';
 import { usePageSections } from '../hooks/usePageSections';
 import DynamicSection from '../components/DynamicSection';
 import { applySeoMeta } from '../lib/seoMeta';
@@ -607,7 +608,7 @@ const Blog: React.FC = () => {
                   grid/sidebar so the sidebar no longer sits beside it. */}
               {mainFeatured && (
                 <Link
-                  to={`/blog/${mainFeatured.id}`}
+                  to={getBlogPostUrl(mainFeatured)}
                   className="group w-[95%] mx-auto bg-white rounded-3xl border border-spirit-100 shadow-sm hover:shadow-xl transition-all duration-300 overflow-hidden flex flex-col sm:flex-row relative mb-10"
                 >
                   <div className="sm:w-2/5 h-52 sm:h-auto shrink-0 overflow-hidden relative">
@@ -654,7 +655,7 @@ const Blog: React.FC = () => {
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
                         {paginatedGridPosts.map((post) => (
                           <Link
-                            to={`/blog/${post.id}`}
+                            to={getBlogPostUrl(post)}
                             key={post.id}
                             className="group bg-white rounded-2xl border border-spirit-100 shadow-sm hover:shadow-lg transition-all duration-300 overflow-hidden flex flex-col"
                           >
@@ -807,7 +808,7 @@ const Blog: React.FC = () => {
                       <div className="space-y-3">
                         {sidebarPosts.map((post, idx) => (
                           <Link
-                            to={`/blog/${post.id}`}
+                            to={getBlogPostUrl(post)}
                             key={post.id}
                             className="flex items-start gap-2.5 group"
                           >

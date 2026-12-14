@@ -49,11 +49,13 @@ interface VisitorGeo {
 
 // Looked up once per browser session (cached in sessionStorage, including a
 // failed/empty lookup) rather than on every pageview — keeps this to at most
-// one external request per visit instead of one per page. geojs.io is used
-// because it's free, requires no API key, and sends CORS headers for direct
-// browser use (ipapi.co's free tier is capped at 1k/day; ip-api.com doesn't
-// support HTTPS on its free tier, which browsers on an HTTPS site would
-// block as mixed content).
+// one request per visit instead of one per page. Resolved via our own
+// /api/visitor-geo endpoint (server does the IP->country lookup) rather than
+// calling a third-party geo-IP API directly from the browser: ad blockers
+// and privacy extensions routinely block known tracker/geo-IP domains
+// (geojs.io, ipapi.co, etc.) outright, which was showing up as "Unknown" in
+// Traffic Analytics for a large share of real visitors. A same-origin
+// request isn't recognized as a tracker and isn't blocked.
 async function getVisitorGeo(): Promise<VisitorGeo> {
   try {
     const cached = sessionStorage.getItem(GEO_CACHE_KEY);
@@ -64,15 +66,15 @@ async function getVisitorGeo(): Promise<VisitorGeo> {
 
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 3000);
-    const res = await fetch("https://get.geojs.io/v1/ip/geo.json", { signal: controller.signal });
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    const res = await fetch("/api/visitor-geo", { signal: controller.signal });
     clearTimeout(timeout);
     if (!res.ok) throw new Error(`geo lookup HTTP ${res.status}`);
     const data = await res.json();
     const geo: VisitorGeo = {
       ip: data.ip || null,
       country: data.country || null,
-      countryCode: data.country_code || null,
+      countryCode: data.countryCode || null,
     };
     try {
       sessionStorage.setItem(GEO_CACHE_KEY, JSON.stringify(geo));
@@ -194,16 +196,58 @@ export function detectOs(userAgent: string): string {
 // browsing and internal/API-ish routes aren't "real visitor" pageviews.
 const EXCLUDED_PATH_PREFIXES = ["/admin"];
 
-export async function trackPageview(path: string): Promise<void> {
-  if (typeof window === "undefined") return;
-  if (EXCLUDED_PATH_PREFIXES.some((p) => path.startsWith(p))) return;
+// Reports how long the visitor stayed on this pageview's row, via our own
+// same-origin endpoint (so it can use the service-role key server-side —
+// see server.ts's /api/track-duration). sendBeacon is preferred because
+// it's designed specifically to survive the page unloading, which a normal
+// fetch frequently doesn't; keepalive fetch is the fallback for the rare
+// environment without sendBeacon.
+function sendDuration(id: string, durationSeconds: number): void {
+  if (durationSeconds <= 0) return;
+  const payload = JSON.stringify({ id, duration: durationSeconds });
+  try {
+    if (navigator.sendBeacon) {
+      const blob = new Blob([payload], { type: "application/json" });
+      if (navigator.sendBeacon("/api/track-duration", blob)) return;
+    }
+  } catch {}
+  try {
+    fetch("/api/track-duration", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: payload,
+      keepalive: true,
+    }).catch(() => {});
+  } catch {}
+}
+
+// Returns a `flush` function the caller should invoke whenever the visitor
+// might be leaving this page (route change, tab hidden, page unload) — it
+// reports however much time has elapsed since this pageview started. Safe
+// to call more than once: it only ever sends a larger duration than the
+// last one it sent, so an earlier tab-switch-away flush followed by a
+// later, more-complete one just overwrites the row with the bigger number.
+export async function trackPageview(path: string): Promise<() => void> {
+  const noop = () => {};
+  if (typeof window === "undefined") return noop;
+  if (EXCLUDED_PATH_PREFIXES.some((p) => path.startsWith(p))) return noop;
 
   const userAgent = navigator.userAgent || "";
   const referrer = document.referrer || "";
   const { source, category } = classifySource(referrer, window.location.hostname);
   const geo = await getVisitorGeo();
 
+  // Generated here (rather than reading back the inserted row's id via
+  // `.select()`) because analytics_events intentionally has no public SELECT
+  // policy — only INSERT is open to the anon key, with admin reads going
+  // through the service-role-backed /api/admin/db proxy. `.select()` after
+  // insert would depend on a SELECT policy to return anything, which would
+  // make duration tracking silently stop working again the moment that
+  // policy is (correctly) kept locked down.
+  const id = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : null;
+
   const baseEvent = {
+    ...(id ? { id } : {}),
     path,
     referrer: referrer || null,
     source,
@@ -224,25 +268,42 @@ export async function trackPageview(path: string): Promise<void> {
     country_code: geo.countryCode,
   };
 
-  const { error } = await supabase.from("analytics_events").insert([eventWithGeo]);
-  if (!error) return;
+  let inserted = false;
 
-  // The ip_address/country/country_code columns are new — a site that set up
-  // analytics_events before this update won't have them yet. Rather than let
-  // every pageview silently fail to record anything until that migration
-  // runs, fall back to the original field set so tracking keeps working.
-  // PGRST204 ("Could not find the 'x' column ... in the schema cache") is
-  // PostgREST's own error for exactly this — a raw Postgres "column ...
-  // does not exist" is also matched in case of a direct (non-PostgREST)
-  // connection.
-  const msg = error.message || "";
-  const missingGeoColumns =
-    (error as any).code === "PGRST204" ||
-    (/column/i.test(msg) && /\b(ip_address|country_code|country)\b/i.test(msg));
-  if (missingGeoColumns) {
-    const { error: fallbackError } = await supabase.from("analytics_events").insert([baseEvent]);
-    if (fallbackError) console.debug("Analytics tracking skipped:", fallbackError.message);
+  const { error } = await supabase.from("analytics_events").insert([eventWithGeo]);
+  if (!error) {
+    inserted = true;
   } else {
-    console.debug("Analytics tracking skipped:", error.message);
+    // The ip_address/country/country_code columns are new — a site that set up
+    // analytics_events before this update won't have them yet. Rather than let
+    // every pageview silently fail to record anything until that migration
+    // runs, fall back to the original field set so tracking keeps working.
+    // PGRST204 ("Could not find the 'x' column ... in the schema cache") is
+    // PostgREST's own error for exactly this — a raw Postgres "column ...
+    // does not exist" is also matched in case of a direct (non-PostgREST)
+    // connection.
+    const msg = error.message || "";
+    const missingGeoColumns =
+      (error as any).code === "PGRST204" ||
+      (/column/i.test(msg) && /\b(ip_address|country_code|country)\b/i.test(msg));
+    if (missingGeoColumns) {
+      const { error: fallbackError } = await supabase.from("analytics_events").insert([baseEvent]);
+      if (fallbackError) console.debug("Analytics tracking skipped:", fallbackError.message);
+      else inserted = true;
+    } else {
+      console.debug("Analytics tracking skipped:", error.message);
+    }
   }
+
+  if (!id || !inserted) return noop;
+  const rowId = id;
+
+  const startTime = Date.now();
+  let lastSentSeconds = 0;
+  return () => {
+    const seconds = Math.round((Date.now() - startTime) / 1000);
+    if (seconds <= lastSentSeconds) return;
+    lastSentSeconds = seconds;
+    sendDuration(rowId as string, seconds);
+  };
 }

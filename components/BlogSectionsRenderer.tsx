@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { Link } from 'react-router-dom';
 import { Book, ArrowRight, Calendar, User, Sparkles } from 'lucide-react';
 import { BlogPost } from '../types';
+import { getBlogPostUrl } from '../lib/slug';
 
 interface BlogSectionsRendererProps {
   sections: any[];
@@ -151,7 +152,7 @@ export const BlogSectionsRenderer: React.FC<BlogSectionsRendererProps> = ({ sect
                         <div className="bg-white rounded-2xl overflow-hidden shadow-lg hover:shadow-xl transition-shadow duration-300 border border-slate-200/80 group lg:h-[350px]">
                             <div className="flex flex-col lg:flex-row h-full">
                                 <div className="h-64 lg:h-full lg:w-2/5 overflow-hidden relative">
-                                    <Link to={`/blog/${latest.id}`}>
+                                    <Link to={getBlogPostUrl(latest)}>
                                         <img 
                                             src={latest.imageUrl || "https://images.unsplash.com/photo-1542838132-92c53300491e"} 
                                             alt={latest.title} 
@@ -173,7 +174,7 @@ export const BlogSectionsRenderer: React.FC<BlogSectionsRendererProps> = ({ sect
                                           {latest.date}
                                         </span>
                                     </div>
-                                    <Link to={`/blog/${latest.id}`} className="block">
+                                    <Link to={getBlogPostUrl(latest)} className="block">
                                         <h2 className="text-2xl font-serif font-bold text-gray-900 mb-2 group-hover:text-[#9e164a] transition-colors line-clamp-2">
                                           {latest.title}
                                         </h2>
@@ -186,7 +187,7 @@ export const BlogSectionsRenderer: React.FC<BlogSectionsRendererProps> = ({ sect
                                           <User size={14} className="mr-1.5 text-slate-400" />
                                           {latest.author || "Admin"}
                                         </div>
-                                        <Link to={`/blog/${latest.id}`} className="text-[#9e164a] font-bold hover:text-accent-800 flex items-center transition-colors text-xs gap-1">
+                                        <Link to={getBlogPostUrl(latest)} className="text-[#9e164a] font-bold hover:text-accent-800 flex items-center transition-colors text-xs gap-1">
                                           Read Story <ArrowRight size={14} />
                                         </Link>
                                     </div>
@@ -285,7 +286,7 @@ export const BlogSectionsRenderer: React.FC<BlogSectionsRendererProps> = ({ sect
 
 const PostCard = ({ post }: { post: BlogPost }) => (
   <Link
-    to={`/blog/${post.id}`}
+    to={getBlogPostUrl(post)}
     className="w-full max-w-[360px] bg-white rounded-2xl border border-gray-200/90 shadow-xs hover:shadow-xl hover:-translate-y-1.5 transition-all duration-300 flex flex-col group overflow-hidden"
   >
     {/* Image Container with Elegant Category Badge */}

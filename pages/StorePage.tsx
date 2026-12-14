@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { products as staticProducts, Product } from '../data/products';
 import { getProductUrl } from '../lib/slug';
+import { applySeoMeta } from '../lib/seoMeta';
 import { stripHtml } from '../lib/html';
 import { formatPrice, isSaleActive } from '../lib/pricing';
 import {
@@ -44,6 +45,16 @@ import { FaqItem, getStoredFaqs, getFaqsForStorePage } from '../data/faqsData';
 const StorePage: React.FC = () => {
   const { sections: pageSections } = usePageSections('/store');
   const [faqs, setFaqs] = useState<FaqItem[]>(getStoredFaqs());
+
+  // Kept out of search results — the store is reached via direct links/cart
+  // flow rather than being surfaced in the public nav/homepage.
+  useEffect(() => {
+    const cleanup = applySeoMeta({
+      title: "Store | Improveaura",
+      noindex: true,
+    });
+    return cleanup;
+  }, []);
 
   useEffect(() => {
     let cancelled = false;

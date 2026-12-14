@@ -200,6 +200,19 @@ export interface StoreSettings {
     sidebarPosition: 'left' | 'right';
   };
   integrations?: TrackingIntegrations;
+  // Show/hide for the Home page's built-in sections — see data/homepageSections.ts
+  // for the key list. A section missing here is visible (backward-compatible
+  // default for every site saved before this feature existed).
+  homepageSections?: Record<string, boolean>;
+  // Display order for the same built-in sections (array of keys, top to
+  // bottom). A key missing here falls back to its position in
+  // HOMEPAGE_SECTIONS, and any key here that no longer exists is ignored —
+  // so this never needs migrating when sections are added/removed in code.
+  homepageSectionOrder?: string[];
+  // Sections removed from the admin's Homepage Layout list (and therefore
+  // hidden on the live site) — a stronger action than hiding, but still
+  // fully reversible via "Restore" in that panel; nothing is deleted.
+  homepageSectionsRemoved?: string[];
 }
 
 // Third-party analytics/marketing tool IDs. Leaving any field blank keeps
@@ -426,6 +439,9 @@ export const defaultStoreSettings: StoreSettings = {
     sidebarPosition: 'left',
   },
   integrations: defaultTrackingIntegrations,
+  homepageSections: {},
+  homepageSectionOrder: [],
+  homepageSectionsRemoved: [],
 };
 
 const STORAGE_KEY = 'sacred_store_settings';
@@ -500,6 +516,9 @@ export const getStoreSettings = (): StoreSettings => {
       newsletter: { ...defaultStoreSettings.newsletter, ...parsed.newsletter },
       menuPages: { ...defaultStoreSettings.menuPages, ...parsed.menuPages },
       integrations: { ...defaultTrackingIntegrations, ...parsed.integrations },
+      homepageSections: { ...parsed.homepageSections },
+      homepageSectionOrder: Array.isArray(parsed.homepageSectionOrder) ? parsed.homepageSectionOrder : [],
+      homepageSectionsRemoved: Array.isArray(parsed.homepageSectionsRemoved) ? parsed.homepageSectionsRemoved : [],
     };
   } catch (err) {
     console.warn('Failed to load store settings from localStorage', err);

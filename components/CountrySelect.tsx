@@ -10,6 +10,8 @@ interface CountrySelectProps {
   placeholder?: string;
   required?: boolean;
   error?: string;
+  /** Slightly shorter field height, for space-constrained layouts like modal popups. */
+  dense?: boolean;
 }
 
 // Flag + name dropdown for selecting a Country (as opposed to PhoneInput, which
@@ -22,6 +24,7 @@ export const CountrySelect: React.FC<CountrySelectProps> = ({
   placeholder = 'Select your country',
   required = false,
   error,
+  dense = false,
 }) => {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -52,7 +55,7 @@ export const CountrySelect: React.FC<CountrySelectProps> = ({
         aria-expanded={open}
         className={`w-full flex items-center gap-2.5 rounded-xl bg-slate-50 border ${
           error ? 'border-red-400' : 'border-slate-200'
-        } px-4 py-3.5 text-sm text-left focus:outline-none focus:ring-2 focus:ring-accent-500 focus:bg-white transition-all`}
+        } px-4 ${dense ? 'py-2.5' : 'py-3.5'} text-sm text-left focus:outline-none focus:ring-2 focus:ring-accent-500 focus:bg-white transition-all`}
       >
         {value ? (
           <>
