@@ -1,6 +1,37 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import ErrorBoundary from './components/ErrorBoundary';
+
+// Google Translate rewrites text nodes directly in the live DOM. When React
+// later reconciles that same subtree — e.g. a route change unmounting a
+// node Google has already detached or moved — the native removeChild/
+// insertBefore throws a NotFoundError. That's not an ordinary catchable
+// error: it happens inside React's commit phase and, with no boundary able
+// to intervene in time, unmounts the entire app, leaving the site blank.
+// This is the standard fix for the conflict: fall back to a safe no-op/
+// equivalent instead of throwing when the node isn't where React expects,
+// so reconciliation just continues. Normal removeChild/insertBefore calls
+// (the overwhelming majority) are untouched and go straight to the native
+// method.
+if (typeof Node === 'function' && Node.prototype) {
+  const originalRemoveChild = Node.prototype.removeChild;
+  Node.prototype.removeChild = function <T extends Node>(this: Node, child: T): T {
+    if (child.parentNode !== this) {
+      if (child.parentNode) return child.parentNode.removeChild(child) as T;
+      return child;
+    }
+    return originalRemoveChild.call(this, child) as T;
+  } as typeof Node.prototype.removeChild;
+
+  const originalInsertBefore = Node.prototype.insertBefore;
+  Node.prototype.insertBefore = function <T extends Node>(this: Node, newNode: T, referenceNode: Node | null): T {
+    if (referenceNode && referenceNode.parentNode !== this) {
+      return this.appendChild(newNode) as T;
+    }
+    return originalInsertBefore.call(this, newNode, referenceNode) as T;
+  } as typeof Node.prototype.insertBefore;
+}
 
 const originalConsoleError = console.error;
 console.error = (...args) => {
@@ -49,6 +80,8 @@ if (!rootElement) {
 const root = ReactDOM.createRoot(rootElement);
 root.render(
   <React.StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </React.StrictMode>
 );

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { MessageCircle, X, Send, Loader2, Sparkles } from "lucide-react";
+import { CHAT_WIDGET_VISIBLE_KEY, fetchSiteSetting } from "../lib/siteSettings";
 
 interface ChatMessage {
   role: "user" | "bot";
@@ -19,7 +20,16 @@ export default function ChatBox() {
   const [messages, setMessages] = useState<ChatMessage[]>([GREETING]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  // Defaults to visible — admin-controlled from Appearance settings — so
+  // the chat widget behaves exactly as before for every visitor until an
+  // admin explicitly turns it off, and fails open if the setting can't be
+  // read at all (table not migrated yet, network hiccup, etc.).
+  const [visible, setVisible] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    fetchSiteSetting(CHAT_WIDGET_VISIBLE_KEY, true).then(setVisible);
+  }, []);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
@@ -27,12 +37,16 @@ export default function ChatBox() {
 
   // Lets other parts of the site (the "Chat With Us" item under the Contact
   // Us menu in Header.tsx) open this as a full-page popup, separate from the
-  // small widget opened by clicking the floating icon.
+  // small widget opened by clicking the floating icon. Doesn't fire while
+  // the widget is admin-disabled, since there'd be nothing to open.
   useEffect(() => {
+    if (!visible) return;
     const handleOpenRequest = () => setMode("fullpage");
     window.addEventListener("open-live-chat", handleOpenRequest);
     return () => window.removeEventListener("open-live-chat", handleOpenRequest);
-  }, []);
+  }, [visible]);
+
+  if (!visible) return null;
 
   const sendMessage = async (e: React.FormEvent) => {
     e.preventDefault();

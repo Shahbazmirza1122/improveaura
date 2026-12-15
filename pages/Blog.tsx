@@ -9,6 +9,7 @@ import { getBlogPostUrl } from '../lib/slug';
 import { usePageSections } from '../hooks/usePageSections';
 import DynamicSection from '../components/DynamicSection';
 import { applySeoMeta } from '../lib/seoMeta';
+import { useLanguage } from '../context/LanguageContext';
 
 // --- Dummy Data for Demonstration ---
 import { BlogSectionsRenderer } from '../components/BlogSectionsRenderer';
@@ -179,7 +180,8 @@ const Blog: React.FC = () => {
   const [officialCategories, setOfficialCategories] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchParams, setSearchParams] = useSearchParams();
-  const [currentLang, setCurrentLang] = useState<'en' | 'ur'>('en');
+  const { language, setLanguage } = useLanguage();
+  const currentLang: 'en' | 'ur' = language === 'ur' ? 'ur' : 'en';
   const [searchInput, setSearchInput] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [isSpiritualRequestModalOpen, setIsSpiritualRequestModalOpen] = useState(false);
@@ -228,24 +230,7 @@ const Blog: React.FC = () => {
   };
 
   const handleLanguageToggle = () => {
-    const newLang = currentLang === 'en' ? 'ur' : 'en';
-    
-    // Google Translate uses .goog-te-combo to change language programmatically
-    const gtSelect = document.querySelector('.goog-te-combo') as HTMLSelectElement;
-    if (gtSelect) {
-      gtSelect.value = newLang;
-      gtSelect.dispatchEvent(new Event('change'));
-      setCurrentLang(newLang);
-    } else {
-      setTimeout(() => {
-        const retrySelect = document.querySelector('.goog-te-combo') as HTMLSelectElement;
-        if (retrySelect) {
-            retrySelect.value = newLang;
-            retrySelect.dispatchEvent(new Event('change'));
-            setCurrentLang(newLang);
-        }
-      }, 500);
-    }
+    setLanguage(currentLang === 'en' ? 'ur' : 'en', 'manual');
   };
 
   useEffect(() => {

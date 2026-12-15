@@ -51,6 +51,7 @@ import {
   Square,
   MessageSquareQuote,
   HelpCircle,
+  Palette,
   Download,
   UploadCloud,
   FileText,
@@ -94,6 +95,7 @@ import { OrdersTab } from "../components/OrdersTab";
 import { BannersTab } from "../components/BannersTab";
 import { TestimonialsManager } from "../components/TestimonialsManager";
 import { FaqsManager } from "../components/FaqsManager";
+import AppearanceSettings from "../components/admin/AppearanceSettings";
 import { ReviewsManager } from "../components/ReviewsManager";
 import { BlogSectionsTab } from "../components/BlogSectionsTab";
 import { BlogCategoriesTab } from "../components/BlogCategoriesTab";
@@ -223,7 +225,7 @@ const Admin: React.FC = () => {
   const [password, setPassword] = useState("");
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [activeTab, setActiveTab] = useState<
-    "blog" | "duaa" | "products" | "orders" | "services" | "testimonials" | "faqs" | "reviews" | "database" | "sections" | "pages" | "banners" | "nav_menus" | "users" | "email" | "pray_community" | "donations" | "spiritual_requests" | "analytics" | "settings" | "trash"
+    "blog" | "duaa" | "products" | "orders" | "services" | "testimonials" | "faqs" | "reviews" | "database" | "sections" | "pages" | "banners" | "nav_menus" | "users" | "email" | "pray_community" | "donations" | "spiritual_requests" | "analytics" | "settings" | "trash" | "appearance"
   >("analytics");
   // "Spiritual Requests" is a parent tab with a dropdown of per-service
   // sub-categories (Dua, Wazaif, Istikhara, ...) — the exact same categories
@@ -2944,6 +2946,7 @@ create policy "Enable all access for all users" on public.posts for all using (t
     { key: "testimonials", label: "Happy Clients", icon: MessageSquareQuote },
     { key: "faqs", label: "FAQs", icon: HelpCircle },
     { key: "reviews", label: "Product Reviews", icon: Star },
+    { key: "appearance", label: "Widget", icon: Palette },
     { key: "users", label: "Users", icon: UsersIcon },
     { key: "email", label: "Email", icon: MailIcon },
   ];
@@ -4160,6 +4163,18 @@ create policy "Enable all access for all users" on public.posts for all using (t
           <div className="max-w-6xl mx-auto animate-fade-in">
             <ReviewsManager
               products={products}
+              onNotification={(msg) => {
+                setNotification(msg);
+                setTimeout(() => setNotification(null), 3500);
+              }}
+            />
+          </div>
+        )}
+
+        {/* APPEARANCE TAB */}
+        {activeTab === "appearance" && (
+          <div className="max-w-6xl mx-auto animate-fade-in">
+            <AppearanceSettings
               onNotification={(msg) => {
                 setNotification(msg);
                 setTimeout(() => setNotification(null), 3500);

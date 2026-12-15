@@ -14,7 +14,9 @@ import {
 } from 'lucide-react';
 import DailyDuaa from './DailyDuaa';
 import AnnouncementBar from './AnnouncementBar';
+import AutoTranslateNotice from './AutoTranslateNotice';
 import DonationModal from './DonationModal';
+import LanguageSwitcher from './LanguageSwitcher';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -27,6 +29,7 @@ import {
   resolveItemHref,
 } from '../lib/navMenuData';
 import MenuSearch from './MenuSearch';
+import { CHAT_WIDGET_VISIBLE_KEY, fetchSiteSetting } from '../lib/siteSettings';
 
 const WhatsAppIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16, className }) => (
   <svg viewBox="0 0 24 24" fill="currentColor" width={size} height={size} className={className} aria-hidden="true">
@@ -125,6 +128,7 @@ const Header: React.FC = () => {
   const [auraHealingItems, setAuraHealingItems] = useState<NavMenuItem[]>([]);
   const [impactItems, setImpactItems] = useState<NavMenuItem[]>([]);
   const [contactLinkItems, setContactLinkItems] = useState<NavMenuItem[]>([]);
+  const [chatWidgetVisible, setChatWidgetVisible] = useState(true);
   const [scrolled, setScrolled] = useState(false);
   const [barHeight, setBarHeight] = useState(0);
   const [navWrapperHeight, setNavWrapperHeight] = useState(0);
@@ -173,6 +177,12 @@ const Header: React.FC = () => {
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  // Admin can hide the live chat icon from Appearance settings — when off,
+  // also hide "Chat With Us" here since there'd be nothing for it to open.
+  useEffect(() => {
+    fetchSiteSetting(CHAT_WIDGET_VISIBLE_KEY, true).then(setChatWidgetVisible);
   }, []);
 
   useEffect(() => {
@@ -343,6 +353,7 @@ const Header: React.FC = () => {
         className="fixed w-full z-50 flex flex-col transition-all duration-300"
         style={{ top: barHeight }}
       >
+      <AutoTranslateNotice />
       {/* Primary Navigation Bar */}
       <header
         ref={primaryHeaderRef}
@@ -483,7 +494,9 @@ const Header: React.FC = () => {
                             {/* Navigation Links */}
                             <div className="space-y-2.5">
                               {contactLinkItems.length > 0 ? (
-                                contactLinkItems.map((item) => {
+                                contactLinkItems
+                                  .filter((item) => chatWidgetVisible || !isChatWithUs(item.title))
+                                  .map((item) => {
                                   const Icon = getNavIcon(item.iconName);
                                   const content = (
                                     <>
@@ -539,7 +552,9 @@ const Header: React.FC = () => {
                                   );
                                 })
                               ) : (
-                                CONTACT_LINKS_FALLBACK.map((link) => {
+                                CONTACT_LINKS_FALLBACK
+                                  .filter((link) => chatWidgetVisible || !isChatWithUs(link.title))
+                                  .map((link) => {
                                   const content = (
                                     <>
                                       <div className={`w-9 h-9 rounded-full flex items-center justify-center text-white shrink-0 ${link.circleBg} ${link.shadowColor} group-hover:scale-105 transition-transform`}>
@@ -888,14 +903,8 @@ const Header: React.FC = () => {
                   {/* Site Search (menu items & pages) */}
                   <MenuSearch />
 
-                  {/* Donate Now Button */}
-                  <button
-                    onClick={() => setIsDonationModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-[#9e164a] to-[#7d1139] hover:from-[#7d1139] hover:to-[#5e0d2b] text-white shadow-[0_4px_15px_rgba(158,22,74,0.35)] transition-all transform hover:scale-105 active:scale-95 whitespace-nowrap cursor-pointer"
-                  >
-                    <Heart size={13} className="fill-current text-white animate-pulse" />
-                    <span>Donate Now</span>
-                  </button>
+                  {/* Language Switcher */}
+                  <LanguageSwitcher />
 
                   {/* Cart Icon (Desktop) */}
                   <Link to="/cart" className="relative p-2 transition-colors text-white/70 hover:text-white">
@@ -1131,6 +1140,12 @@ const Header: React.FC = () => {
                         Login / Sign Up
                     </Link>
                   )}
+
+                  {/* Mobile Drawer Language Switcher */}
+                  <div className="flex items-center justify-between gap-3 pt-1">
+                    <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Language</span>
+                    <LanguageSwitcher variant="mobile" onNavigate={() => setIsOpen(false)} />
+                  </div>
 
                   {/* Mobile Drawer Donate Button */}
                   <button

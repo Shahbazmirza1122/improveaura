@@ -45,6 +45,7 @@ export const ADMIN_TAB_OPTIONS: { key: string; label: string }[] = [
   { key: "reviews", label: "Product Reviews" },
   { key: "banners", label: "Home Banners" },
   { key: "nav_menus", label: "Nav Menus" },
+  { key: "appearance", label: "Widget" },
   { key: "users", label: "Users" },
   { key: "email", label: "Email" },
   { key: "database", label: "Database Setup" },

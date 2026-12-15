@@ -265,9 +265,24 @@
       }
       .prose a { color: #9e164a; text-decoration: underline; }
 
-      /* Hide Google Translate completely, we will use custom button */
-      .goog-te-banner-frame.skiptranslate { display: none !important; }
+      /* Hide Google Translate completely, we will use custom button. Covers
+         every selector Google's widget is known to use for its top toolbar
+         across versions — belt-and-suspenders with the MutationObserver
+         below, since Google injects its own <style> tag at runtime and can
+         otherwise win a same-specificity tie against this one. */
+      iframe.goog-te-banner-frame,
+      .goog-te-banner-frame,
+      .goog-te-banner-frame.skiptranslate,
+      body > .skiptranslate,
+      #goog-gt-tt,
+      .goog-tooltip,
+      .goog-te-gadget-icon {
+        display: none !important;
+        visibility: hidden !important;
+        height: 0 !important;
+      }
       body { top: 0px !important; }
+      .goog-text-highlight { background: none !important; box-shadow: none !important; }
       #google_translate_element { display: none !important; }
     </style>
 <script type="importmap">
@@ -290,14 +305,43 @@
     <div id="google_translate_element"></div>
     <script type="text/javascript">
       function googleTranslateElementInit() {
+        // No includedLanguages restriction: the site auto-detects a
+        // visitor's country from IP and can translate to any of Google
+        // Translate's supported languages (see context/LanguageContext.tsx).
         new google.translate.TranslateElement({
           pageLanguage: 'en',
-          includedLanguages: 'en,ur',
           autoDisplay: false
         }, 'google_translate_element');
       }
     </script>
     <script type="text/javascript" src="https://translate.google.com/translate_a/element.js?cb=googleTranslateElementInit"></script>
+    <script type="text/javascript">
+      // Belt-and-suspenders for the CSS above: Google's widget injects its
+      // own <style> tag at runtime (after this page's), so on a same-
+      // specificity tie its rules can win and the top toolbar/banner
+      // flashes in anyway. Forcing display:none via inline style wins
+      // regardless of stylesheet order, and we watch for the banner being
+      // (re-)inserted every time a language change triggers it.
+      (function () {
+        function hideGoogleBar() {
+          document.querySelectorAll('iframe.goog-te-banner-frame, .goog-te-banner-frame, #goog-gt-tt').forEach(function (el) {
+            el.style.setProperty('display', 'none', 'important');
+            el.style.setProperty('visibility', 'hidden', 'important');
+            el.style.setProperty('height', '0', 'important');
+          });
+          if (document.body && document.body.style.top && document.body.style.top !== '0px') {
+            document.body.style.setProperty('top', '0px', 'important');
+          }
+        }
+        hideGoogleBar();
+        new MutationObserver(hideGoogleBar).observe(document.documentElement, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['style', 'class'],
+        });
+      })();
+    </script>
     <div id="root"></div>
     <!-- Vite entry point -->
     <script type="module" src="/index.tsx"></script>

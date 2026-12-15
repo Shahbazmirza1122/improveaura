@@ -9,6 +9,7 @@ import { getCoverImageStyle } from '../lib/coverImageCrop';
 import { applySeoMeta } from '../lib/seoMeta';
 import { extractPlainText } from '../lib/seoText';
 import { getBlogPostSlug, getBlogPostUrl } from '../lib/slug';
+import { useLanguage } from '../context/LanguageContext';
 
 // --- Dummy Data (Consistent with Blog.tsx but with full content) ---
 const createRichContent = (paragraphs: string[], image?: string, quote?: string) => {
@@ -143,28 +144,11 @@ const BlogPostPage: React.FC = () => {
   const [allCategories, setAllCategories] = useState<string[]>([]);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [loading, setLoading] = useState(true);
-  const [currentLang, setCurrentLang] = useState<'en' | 'ur'>('en');
+  const { language, setLanguage } = useLanguage();
+  const currentLang: 'en' | 'ur' = language === 'ur' ? 'ur' : 'en';
 
   const handleLanguageToggle = () => {
-    const newLang = currentLang === 'en' ? 'ur' : 'en';
-    
-    // Google Translate uses .goog-te-combo to change language programmatically
-    const gtSelect = document.querySelector('.goog-te-combo') as HTMLSelectElement;
-    if (gtSelect) {
-      gtSelect.value = newLang;
-      gtSelect.dispatchEvent(new Event('change'));
-      setCurrentLang(newLang);
-    } else {
-      // Fallback if script hasn't loaded yet
-      setTimeout(() => {
-        const retrySelect = document.querySelector('.goog-te-combo') as HTMLSelectElement;
-        if (retrySelect) {
-            retrySelect.value = newLang;
-            retrySelect.dispatchEvent(new Event('change'));
-            setCurrentLang(newLang);
-        }
-      }, 500);
-    }
+    setLanguage(currentLang === 'en' ? 'ur' : 'en', 'manual');
   };
 
   // Comment Form State

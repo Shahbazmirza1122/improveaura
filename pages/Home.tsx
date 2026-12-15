@@ -71,7 +71,7 @@ import { getProductUrl, getBlogPostUrl } from "../lib/slug";
 import { useAuth } from "../context/AuthContext";
 import { useWishlist } from "../context/WishlistContext";
 import { getStoreSettings } from "../data/storeSettings";
-import { isHomepageSectionVisible, isHomepageSectionRemoved, getHomepageSectionCssOrder } from "../data/homepageSections";
+import { isHomepageSectionVisible, isHomepageSectionRemoved, getHomepageSectionCssOrder, HOMEPAGE_SECTIONS } from "../data/homepageSections";
 
 // Dummy Data for Fallback
 const dummyBlogPosts: BlogPost[] = [
@@ -1891,9 +1891,18 @@ const Home: React.FC = () => {
       )}
       </div>
 
-      {/* Dynamic Sections from Elementor Builder (Admin > Sections, targeted at Home "/") */}
-      {pageSections.map((sec) => (
-        <DynamicSection key={sec.id} section={sec} />
+      {/* Dynamic Sections from Elementor Builder (Admin > Sections, targeted at Home "/").
+          Every section above is a flex child ordered via getHomepageSectionCssOrder
+          (0 through HOMEPAGE_SECTIONS.length - 1) so admins can reorder the built-in
+          sections purely with CSS `order`, independent of DOM position. These dynamic
+          ones need an explicit order past that range too — otherwise, with none set,
+          they default to `order: 0` and the flexbox tie-break (equal order falls back
+          to DOM position) hoists them to right after the hero, despite being coded
+          last here, leaving a visible gap where quickActionsAndBanner should be. */}
+      {pageSections.map((sec, index) => (
+        <div key={sec.id} style={{ order: HOMEPAGE_SECTIONS.length + index }}>
+          <DynamicSection section={sec} />
+        </div>
       ))}
 
       {/* Consultation Modal */}
