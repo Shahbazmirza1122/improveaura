@@ -8,43 +8,20 @@ export function usePageSections(pageTarget: string) {
 
   useEffect(() => {
     let mounted = true;
-    
+
     const loadSections = async () => {
       let combinedSections: PageSection[] = [];
+      let gotLiveData = false;
 
-      // 1. First check local storage cache for immediate offline or newly saved sections
-      try {
-        const localData = localStorage.getItem('lumina_page_sections');
-        if (localData) {
-          const parsed = JSON.parse(localData);
-          if (Array.isArray(parsed)) {
-            combinedSections = parsed.map((s: any) => {
-              if (s?.config?.elements && Array.isArray(s.config.elements)) {
-                const deduped = s.config.elements.filter((el: any, idx: number, arr: any[]) => {
-                  if (el.type === 'button') {
-                    const prev = arr[idx - 1];
-                    if (
-                      prev &&
-                      prev.type === 'button' &&
-                      (prev.data?.buttonText || '').trim() === (el.data?.buttonText || '').trim() &&
-                      (prev.data?.buttonLink || '').trim() === (el.data?.buttonLink || '').trim()
-                    ) {
-                      return false;
-                    }
-                  }
-                  return true;
-                });
-                return { ...s, config: { ...s.config, elements: deduped } };
-              }
-              return s;
-            });
-          }
-        }
-      } catch (err) {
-        console.warn('Failed reading localStorage page sections:', err);
-      }
-
-      // 2. Fetch from Supabase
+      // Supabase is the only source of truth once it's actually reachable —
+      // a successful response (even an empty one) always wins outright. The
+      // localStorage cache below is a genuine last-resort fallback for when
+      // Supabase couldn't be reached at all (offline/network error), never
+      // a way to keep edited/deleted content alive after the server has
+      // moved on — that's exactly how a deleted section used to keep
+      // reappearing (the old per-pageTarget merge only dropped a cached
+      // entry if some *other* row still shared its pageTarget, so deleting
+      // the last section for a page left the stale local copy unopposed).
       try {
         const { data, error } = await supabase
           .from("posts")
@@ -52,13 +29,14 @@ export function usePageSections(pageTarget: string) {
           .eq("category", "_page_section_")
           .order("created_at", { ascending: false });
 
-        if (!error && data && data.length > 0) {
-          const mapped: PageSection[] = data.map((post: any) => {
+        if (!error) {
+          gotLiveData = true;
+          combinedSections = (data || []).map((post: any) => {
             let config: any = {};
             try {
               config = JSON.parse(post.content);
-            } catch(e) {}
-            
+            } catch (e) {}
+
             return {
               id: post.id,
               title: post.title,
@@ -67,39 +45,49 @@ export function usePageSections(pageTarget: string) {
               status: post.status || 'published',
               isPage: config.isPage || false,
               slug: config.slug,
-              config
+              config,
             } as PageSection;
           });
 
-          // Merge Supabase with localStorage. Supabase is the source of truth: its rows
-          // go in first, and once it has ANY row for a given pageTarget, that pageTarget
-          // is considered fully "owned" by the server — a leftover local-cache entry for
-          // the SAME pageTarget is dropped even if its id/title/content no longer match
-          // (e.g. the admin deleted and republished a page under a new id/title — the old
-          // cached copy would otherwise keep rendering a second, stale version stacked
-          // below the real one). A local entry is only kept as a genuine offline fallback
-          // when the server has no row at all yet for that pageTarget.
-          const map = new Map<string, PageSection>();
-          const pageTargetsFromServer = new Set(mapped.map(s => (s.pageTarget || '').trim().toLowerCase()));
-
-          mapped.forEach(s => {
-            map.set(s.id, s);
-          });
-          combinedSections.forEach(s => {
-            if (map.has(s.id)) return;
-            const target = (s.pageTarget || '').trim().toLowerCase();
-            if (pageTargetsFromServer.has(target)) return;
-            map.set(s.id, s);
-          });
-          combinedSections = Array.from(map.values());
-
-          // Keep localStorage up to date
           try {
             localStorage.setItem('lumina_page_sections', JSON.stringify(combinedSections));
           } catch (e) {}
         }
       } catch (e) {
         console.warn("Failed to fetch page sections from supabase:", e);
+      }
+
+      if (!gotLiveData) {
+        try {
+          const localData = localStorage.getItem('lumina_page_sections');
+          if (localData) {
+            const parsed = JSON.parse(localData);
+            if (Array.isArray(parsed)) {
+              combinedSections = parsed.map((s: any) => {
+                if (s?.config?.elements && Array.isArray(s.config.elements)) {
+                  const deduped = s.config.elements.filter((el: any, idx: number, arr: any[]) => {
+                    if (el.type === 'button') {
+                      const prev = arr[idx - 1];
+                      if (
+                        prev &&
+                        prev.type === 'button' &&
+                        (prev.data?.buttonText || '').trim() === (el.data?.buttonText || '').trim() &&
+                        (prev.data?.buttonLink || '').trim() === (el.data?.buttonLink || '').trim()
+                      ) {
+                        return false;
+                      }
+                    }
+                    return true;
+                  });
+                  return { ...s, config: { ...s.config, elements: deduped } };
+                }
+                return s;
+              });
+            }
+          }
+        } catch (err) {
+          console.warn('Failed reading localStorage page sections:', err);
+        }
       }
 
       if (mounted) {
@@ -133,7 +121,7 @@ export function usePageSections(pageTarget: string) {
         setLoading(false);
       }
     };
-    
+
     loadSections();
 
     // Listen for live updates when an admin publishes in Elementor builder
@@ -143,7 +131,7 @@ export function usePageSections(pageTarget: string) {
 
     window.addEventListener('lumina_page_sections_updated', handleUpdate);
     window.addEventListener('storage', handleUpdate);
-    
+
     return () => {
       mounted = false;
       window.removeEventListener('lumina_page_sections_updated', handleUpdate);

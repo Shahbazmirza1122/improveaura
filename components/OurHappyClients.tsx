@@ -129,7 +129,7 @@ export const OurHappyClients: React.FC<OurHappyClientsProps> = ({ onOpenConsult 
   if (visibleClients.length === 0) return null;
 
   return (
-    <section className="pt-14 sm:pt-16 pb-16 md:pb-20 bg-white relative overflow-hidden">
+    <section className="pt-8 sm:pt-10 pb-8 md:pb-10 bg-white relative overflow-hidden">
 
       {/* Full-width Card Container with Website's Sanctuary Color Scheme.
           Breaks out of the normal content max-width so the photo sweep below

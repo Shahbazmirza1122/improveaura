@@ -190,6 +190,24 @@
       }
     </script>
     <style>
+      /* Noori Nastaliq (Jameel Noori Nastaleeq) — the traditional Urdu
+         calligraphic font widely used across Pakistani Urdu typesetting,
+         distinct from (and more authentic for Urdu prose than) Noto
+         Nastaliq Urdu. Applied site-wide via the `lang-ur` class, which
+         context/LanguageContext.tsx toggles on <html> whenever the page is
+         showing Urdu (auto-detected or manually chosen) — see that file for
+         why this can't just key off `lang`/`translated-*` the way you'd
+         expect from Google Translate's own markup. */
+      @font-face {
+        font-family: "Jameel Noori Nastaleeq";
+        src: url("https://cdn.jsdelivr.net/npm/jameel-noori@1.1.2/fonts/jameel-noori-nastaleeq4.woff2") format("woff2");
+        font-display: swap;
+      }
+      html.lang-ur,
+      html.lang-ur body {
+        font-family: "Jameel Noori Nastaleeq", "Noto Nastaliq Urdu", serif;
+      }
+
       html { scroll-behavior: smooth; }
       .custom-scrollbar::-webkit-scrollbar {
         width: 6px;
@@ -200,6 +218,17 @@
       .custom-scrollbar::-webkit-scrollbar-thumb {
         background: #9e164a;
         border-radius: 10px;
+      }
+      /* Scrolling stays functional (mouse wheel, trackpad, drag) — this only
+         hides the visible scrollbar track/thumb. Used e.g. by the admin
+         sidebar, which still needs to scroll once its nav list is taller
+         than the viewport, just without a visible scrollbar alongside it. */
+      .hide-scrollbar {
+        scrollbar-width: none; /* Firefox */
+        -ms-overflow-style: none; /* IE/Edge */
+      }
+      .hide-scrollbar::-webkit-scrollbar {
+        display: none; /* Chrome, Safari, other WebKit browsers */
       }
       .pause-on-hover:hover {
         animation-play-state: paused;

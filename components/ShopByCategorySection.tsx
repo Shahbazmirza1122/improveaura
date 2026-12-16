@@ -65,7 +65,7 @@ export const ShopByCategorySection: React.FC<ShopByCategorySectionProps> = ({
   }, [activeTab, products, isSaleActive]);
 
   return (
-    <section className="pt-10 pb-20 bg-gradient-to-b from-white via-accent-50/30 to-white relative overflow-hidden border-b border-spirit-100 w-full">
+    <section className="pt-10 pb-12 bg-gradient-to-b from-white via-accent-50/30 to-white relative overflow-hidden border-b border-spirit-100 w-full">
       <div className="w-full max-w-[1700px] 2xl:max-w-[1850px] mx-auto px-4 sm:px-8 lg:px-12 2xl:px-16 relative z-10">
         {/* Header */}
         <div className="flex flex-col md:flex-row justify-between items-end mb-10 gap-6">

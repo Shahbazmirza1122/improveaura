@@ -285,6 +285,19 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     })();
   }, []);
 
+  // Applies the Noori Nastaliq (JameelNooriNastaliq) webfont — see index.html
+  // — across the whole page whenever it's showing Urdu, whether that's from
+  // auto-detection or a manual pick. Scoped to this class (not the existing
+  // `font-urdu` Tailwind stack, which is Naskh-first for Quran/Hadith Arabic
+  // text and would look wrong in Nastaliq) and driven by our own `language`
+  // state rather than Google Translate's `lang`/`translated-*` markup, since
+  // Google never actually changes the page's `lang` attribute (pageLanguage
+  // stays 'en' — see index.html) and `translated-rtl` also covers Arabic,
+  // which should keep its own font.
+  useEffect(() => {
+    document.documentElement.classList.toggle('lang-ur', language === 'ur');
+  }, [language]);
+
   return (
     <LanguageContext.Provider
       value={{ language, setLanguage, autoDetectedCountry, autoDetectedCountryCode, noticeVisible, dismissNotice }}

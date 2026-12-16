@@ -6,6 +6,7 @@ import { motion } from 'motion/react';
 import { BlogPost } from '../types';
 import { supabase } from '../lib/supabase';
 import { getBlogPostUrl } from '../lib/slug';
+import { applyRealPostsFilter } from '../lib/postCategories';
 import { usePageSections } from '../hooks/usePageSections';
 import DynamicSection from '../components/DynamicSection';
 import { applySeoMeta } from '../lib/seoMeta';
@@ -241,16 +242,9 @@ const Blog: React.FC = () => {
     const fetchPosts = async () => {
         setLoading(true);
         
-        let query = supabase
-            .from('posts')
-            .select('*')
-            .eq('status', 'published')
-            .neq('category', '_page_section_')
-            .neq('category', '_form_lead_')
-            .neq('category', '_banner_')
-            .neq('category', '_blog_section_')
-            .neq('category', '_blog_category_')
-            .order('created_at', { ascending: false });
+        let query = applyRealPostsFilter(
+            supabase.from('posts').select('*').eq('status', 'published')
+        ).order('created_at', { ascending: false });
 
         try {
             const [postsRes, sectionsRes, categoriesRes] = await Promise.all([
@@ -285,7 +279,7 @@ const Blog: React.FC = () => {
                     };
                 });
                 
-                const validPagePosts = allParsed.filter(p => p.status !== 'draft');
+                const validPagePosts = allParsed.filter((p: any) => p.status !== 'draft');
                 setAllPagePosts(validPagePosts);
                 
                 rawPosts = allParsed.filter((p: any) => {

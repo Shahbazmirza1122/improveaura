@@ -118,6 +118,7 @@ import {
 import { AdminSessionProvider } from "../context/AdminSessionContext";
 import { NAV_MENU_ITEMS_TABLE_SQL, fetchFeaturablePageGroups, type FeaturablePageGroup } from "../lib/navMenuData";
 import { supabase } from "../lib/supabase";
+import { applyRealPostsFilter } from "../lib/postCategories";
 import { DOWNLOADS_BUCKET } from "../lib/downloads";
 import { isVideoUrl, getVideoThumbnail } from "../lib/videoUrl";
 import { Product, products as staticProducts, PRODUCT_TYPES, RING_SIZES, MATERIAL_TYPES, CLOTHING_SIZES, WEIGHT_VOLUME_OPTIONS, ProductVariantOption, ProductTagColors, DEFAULT_TAG_COLORS } from "../data/products";
@@ -1068,13 +1069,9 @@ const Admin: React.FC = () => {
   const fetchPosts = async () => {
     setIsLoading(true);
     try {
-      const { data, error } = await supabase
-        .from("posts")
-        .select("*")
-        .neq("category", "_page_section_")
-        .neq("category", "_form_lead_")
-        .neq("category", "_banner_")
-        .order("created_at", { ascending: false });
+      const { data, error } = await applyRealPostsFilter(
+        supabase.from("posts").select("*")
+      ).order("created_at", { ascending: false });
 
       if (error) {
         console.warn("Error fetching posts:", error);
@@ -2955,13 +2952,16 @@ create policy "Enable all access for all users" on public.posts for all using (t
     <AdminSessionProvider session={adminSession}>
     <div className="min-h-screen bg-gray-50 flex flex-col md:flex-row">
       {/* Sidebar */}
-      <aside className={`relative transition-all duration-300 ease-in-out bg-spirit-900 text-white min-h-[300px] md:min-h-screen flex-shrink-0 ${isSidebarOpen ? "w-full md:w-64" : "w-full md:w-20"}`}>
+      <aside className={`relative transition-all duration-300 ease-in-out bg-spirit-900 text-white min-h-[300px] md:h-screen md:sticky md:top-0 flex-shrink-0 ${isSidebarOpen ? "w-full md:w-64" : "w-full md:w-20"}`}>
         {/* Collapse/expand toggle — straddles the sidebar's own edge (half inside,
             half spilling into the main content), the way most collapsible side panels
             do, instead of living fully inside or fully outside it. Kept outside the
-            padded+clipped div below so the half that pokes out isn't cut off, and
-            given its own accent treatment (bigger, filled, white ring) so it still
-            reads clearly once the sidebar's collapsed down to just icons. */}
+            scrolling div below (which is where overflow-y-auto now lives, not on
+            <aside> itself) so the half that pokes out isn't clipped — any ancestor
+            with overflow other than visible, even just overflow-y-auto, clips an
+            absolutely-positioned descendant's horizontal overflow too, scrollbar
+            visible or not. Given its own accent treatment (bigger, filled, white
+            ring) so it still reads clearly once the sidebar's collapsed to icons. */}
         <button
           onClick={() => setIsSidebarOpen(!isSidebarOpen)}
           title={isSidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
@@ -2973,7 +2973,7 @@ create policy "Enable all access for all users" on public.posts for all using (t
         >
           {isSidebarOpen ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}
         </button>
-        <div className={`overflow-hidden ${isSidebarOpen ? "pl-3 pr-5 py-6" : "p-4"}`}>
+        <div className={`overflow-hidden md:h-full md:overflow-y-auto md:overscroll-contain hide-scrollbar ${isSidebarOpen ? "pl-3 pr-5 py-6" : "p-4"}`}>
           <nav className="space-y-2">
             <Link
               to="/"

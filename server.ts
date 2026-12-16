@@ -4,6 +4,7 @@ import fs from "fs";
 import cors from "cors";
 import dotenv from "dotenv";
 import crypto from "crypto";
+import nodemailer, { Transporter } from "nodemailer";
 import { GoogleGenAI } from "@google/genai";
 import { createClient } from "@supabase/supabase-js";
 import { languageForCountryCode } from "./data/countryLanguageMap";
@@ -124,20 +125,69 @@ function requireAdminManager(req: express.Request, res: express.Response): Admin
   return payload;
 }
 
-// Same Google Apps Script Web App already used site-wide for order/download
-// emails (services/sheetService.ts). Sending through our own server — instead
-// of the browser's `fetch(..., { mode: 'no-cors' })` — lets us actually read
-// the script's response and tell the admin whether an email really went out,
-// rather than silently reporting "success" no matter what happens.
-const EMAIL_RELAY_URL =
-  process.env.EMAIL_RELAY_URL ||
-  "https://script.google.com/macros/s/AKfycbzw73C-NQzPpF0mFAz4heqHvUHyXp7lzdqfN1hsRGsk-JdOfnk6NYvKdbt_zJ62v9kvxQ/exec";
-
 interface EmailRelayResult {
   recipient: string;
   ok: boolean;
   message?: string;
 }
+
+// Direct Gmail sending — the preferred path. Sends straight over Gmail's own
+// SMTP with a Google App Password, from a real Gmail account you control,
+// instead of relaying through the Apps Script Web App below (which runs
+// under whatever account that script is bound to and isn't something we can
+// see or manage from here).
+//
+// Setup: on the sending Gmail account, turn on 2-Step Verification, then
+// create an App Password at https://myaccount.google.com/apppasswords and
+// set GMAIL_USER (the full address) and GMAIL_APP_PASSWORD (the 16-character
+// app password, not the account's normal login password) in .env. Note:
+// Gmail still keeps its own copy of every sent message in that account's own
+// Sent folder — that's standard Gmail behavior, not something either
+// integration method can turn off.
+let gmailTransporter: Transporter | null | undefined;
+function getGmailTransporter(): Transporter | null {
+  if (gmailTransporter !== undefined) return gmailTransporter;
+  const user = process.env.GMAIL_USER;
+  const pass = process.env.GMAIL_APP_PASSWORD;
+  gmailTransporter =
+    user && pass ? nodemailer.createTransport({ service: "gmail", auth: { user, pass } }) : null;
+  return gmailTransporter;
+}
+
+async function sendViaGmail(
+  recipient: string,
+  subject: string,
+  htmlBody: string,
+  senderName?: string
+): Promise<EmailRelayResult> {
+  const transporter = getGmailTransporter();
+  const user = process.env.GMAIL_USER;
+  if (!transporter || !user) {
+    return { recipient, ok: false, message: "Gmail sending isn't configured." };
+  }
+  try {
+    await transporter.sendMail({
+      from: senderName ? `"${senderName}" <${user}>` : user,
+      to: recipient,
+      subject,
+      html: htmlBody,
+    });
+    return { recipient, ok: true };
+  } catch (err: any) {
+    return { recipient, ok: false, message: err.message || "Gmail send failed" };
+  }
+}
+
+// Fallback path — the Google Apps Script Web App already used site-wide for
+// order/download emails (services/sheetService.ts), kept so campaigns keep
+// working for anyone who hasn't set up GMAIL_USER/GMAIL_APP_PASSWORD yet.
+// Sending through our own server — instead of the browser's
+// `fetch(..., { mode: 'no-cors' })` — lets us actually read the script's
+// response and tell the admin whether an email really went out, rather than
+// silently reporting "success" no matter what happens.
+const EMAIL_RELAY_URL =
+  process.env.EMAIL_RELAY_URL ||
+  "https://script.google.com/macros/s/AKfycbzw73C-NQzPpF0mFAz4heqHvUHyXp7lzdqfN1hsRGsk-JdOfnk6NYvKdbt_zJ62v9kvxQ/exec";
 
 async function relaySendOne(
   recipient: string,
@@ -185,6 +235,20 @@ async function relaySendOne(
   } catch (err: any) {
     return { recipient, ok: false, message: err.message || "Network error reaching email relay" };
   }
+}
+
+// Picks whichever path is actually configured — direct Gmail SMTP when
+// GMAIL_USER/GMAIL_APP_PASSWORD are set, otherwise the Apps Script relay.
+async function sendOneEmail(
+  recipient: string,
+  subject: string,
+  htmlBody: string,
+  senderName?: string
+): Promise<EmailRelayResult> {
+  if (getGmailTransporter()) {
+    return sendViaGmail(recipient, subject, htmlBody, senderName);
+  }
+  return relaySendOne(recipient, subject, htmlBody, senderName);
 }
 
 const SETTINGS_FILE_PATH = path.join(process.cwd(), "data", "storeSettings.json");
@@ -295,7 +359,11 @@ async function startServer() {
   // proxy's own IP.
   app.set("trust proxy", true);
 
-  app.use(express.json({ limit: "10mb" }));
+  // 20mb (not 10mb) so the "Email this requester" composer's file
+  // attachments fit — they travel as base64 JSON, which inflates their raw
+  // size by ~37%, on top of everything else this app's json() already
+  // needed headroom for.
+  app.use(express.json({ limit: "20mb" }));
   app.use(cors());
 
   // Dev-only test override: a loopback address (localhost) carries no real
@@ -702,7 +770,13 @@ async function startServer() {
     reviews: { tab: "reviews" },
     analytics_events: { tab: "analytics" },
     site_settings: { tab: "appearance", idColumn: "key" },
+    email_logs: { tab: "spiritual_requests" },
   };
+
+  // How long a sent-email record sticks around before the retention sweep
+  // (below, run after every insert) deletes it — keeps email_logs from
+  // growing without bound. See services/emailLogService.ts for the reader.
+  const EMAIL_LOG_RETENTION_DAYS = 90;
 
   // Mirrors canAccessAdminTab() exactly (lib/adminAuth.ts): owner/full-access
   // bypass everything, otherwise the specific tab must be in `permissions`.
@@ -814,6 +888,52 @@ async function startServer() {
       res.json({ ok: true });
     } catch (e: any) {
       res.status(500).json({ error: e.message || "Failed to delete row." });
+    }
+  });
+
+  // Logs one sent email from the "Email this requester" composer (Admin >
+  // Spiritual Requests). A dedicated endpoint rather than the generic
+  // /api/admin/db/:table insert above because it also runs a retention
+  // sweep right after writing — reads still go through the generic GET
+  // proxy (?eq_to_email=...&order=created_at.desc&limit=...), which already
+  // supports everything that needs.
+  app.post("/api/admin/email-logs", async (req, res) => {
+    const payload = requireTableAccess("email_logs", req, res);
+    if (!payload) return;
+    if (!supabaseAdmin) return res.status(500).json({ error: "Server is missing Supabase credentials." });
+    try {
+      const { to, cc, bcc, subject, bodyPreview, senderName, attachmentNames, status, errorMessage } = req.body || {};
+      if (!to || !subject) {
+        return res.status(400).json({ error: "missing_fields", message: "Missing recipient or subject." });
+      }
+
+      const { error } = await supabaseAdmin.from("email_logs").insert([
+        {
+          to_email: to,
+          cc: cc || null,
+          bcc: bcc || null,
+          subject,
+          body_preview: bodyPreview || null,
+          sender_name: senderName || null,
+          attachment_names: Array.isArray(attachmentNames) ? attachmentNames : [],
+          status: status || "sent",
+          error_message: errorMessage || null,
+        },
+      ]);
+      if (error) return res.status(500).json({ error: error.message, code: error.code });
+
+      const cutoff = new Date(Date.now() - EMAIL_LOG_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
+      supabaseAdmin
+        .from("email_logs")
+        .delete()
+        .lt("created_at", cutoff)
+        .then(({ error: pruneError }) => {
+          if (pruneError) console.warn("Failed to prune old email logs:", pruneError.message);
+        });
+
+      res.json({ ok: true });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message || "Failed to log email." });
     }
   });
 
@@ -1008,9 +1128,11 @@ async function startServer() {
     }
   });
 
-  // Admin > Email campaign sender — proxies to the Google Apps Script relay
-  // server-side so we can read its real per-recipient response (the browser
-  // can't, because the client-side call uses `mode: 'no-cors'`).
+  // Admin > Email campaign sender, and the per-request "Email this
+  // requester" composer under Spiritual Requests — sends server-side (via
+  // sendOneEmail: direct Gmail SMTP when configured, else the Apps Script
+  // relay) so we can read the real per-recipient result, which the browser
+  // can't when posting straight to the old relay (`mode: 'no-cors'`).
   app.post("/api/send-campaign-email", async (req, res) => {
     try {
       const { recipients, subject, html, senderName } = req.body || {};
@@ -1023,10 +1145,10 @@ async function startServer() {
 
       const results: EmailRelayResult[] = [];
       for (const recipient of recipients) {
-        const result = await relaySendOne(String(recipient), subject, html, senderName);
+        const result = await sendOneEmail(String(recipient), subject, html, senderName);
         results.push(result);
-        // Small pacing delay — stays well within the Apps Script
-        // deployment's concurrent-execution limits for a single campaign.
+        // Small pacing delay — stays well within rate limits for either
+        // send path on a single campaign.
         await new Promise((r) => setTimeout(r, 150));
       }
 
@@ -1040,6 +1162,74 @@ async function startServer() {
     } catch (err: any) {
       console.warn("Campaign email send error:", err.message);
       res.status(500).json({ error: "send_failed", message: err.message });
+    }
+  });
+
+  // Lets the "Email this requester" composer know upfront whether Cc/Bcc and
+  // attachments will actually work, so it can hide/disable those controls
+  // instead of letting an admin fill them in and have them silently vanish
+  // when only the Apps Script relay fallback is available.
+  app.get("/api/email-capabilities", (_req, res) => {
+    res.json({ viaGmail: !!getGmailTransporter() });
+  });
+
+  // Admin > Spiritual Requests "Email this requester" composer — a single,
+  // richer send (Cc/Bcc + file attachments) that the bulk campaign endpoint
+  // above intentionally doesn't support. Attachments and Cc/Bcc only work
+  // over direct Gmail SMTP (nodemailer); the Apps Script relay fallback has
+  // no way to carry them, so when that path is used they're silently
+  // dropped and `droppedExtras` tells the client so it can say so.
+  app.post("/api/send-request-email", async (req, res) => {
+    try {
+      const { to, cc, bcc, subject, html, senderName, attachments } = req.body || {};
+      if (!to || typeof to !== "string") {
+        return res.status(400).json({ ok: false, error: "missing_recipient", message: "No recipient provided." });
+      }
+      if (!subject || !html) {
+        return res.status(400).json({ ok: false, error: "missing_fields", message: "Missing subject or email body." });
+      }
+
+      const transporter = getGmailTransporter();
+      const extrasRequested = !!(cc || bcc || (Array.isArray(attachments) && attachments.length > 0));
+
+      if (transporter) {
+        const user = process.env.GMAIL_USER!;
+        try {
+          const mailAttachments = Array.isArray(attachments)
+            ? attachments
+                .filter((a: any) => a && a.filename && a.contentBase64)
+                .map((a: any) => ({
+                  filename: String(a.filename),
+                  content: Buffer.from(String(a.contentBase64), "base64"),
+                  contentType: a.contentType || undefined,
+                }))
+            : [];
+
+          await transporter.sendMail({
+            from: senderName ? `"${senderName}" <${user}>` : user,
+            to,
+            cc: cc || undefined,
+            bcc: bcc || undefined,
+            subject,
+            html,
+            attachments: mailAttachments,
+          });
+          return res.json({ ok: true, viaGmail: true });
+        } catch (err: any) {
+          return res.status(502).json({ ok: false, viaGmail: true, message: err.message || "Gmail send failed" });
+        }
+      }
+
+      const result = await relaySendOne(to, subject, html, senderName);
+      return res.json({
+        ok: result.ok,
+        viaGmail: false,
+        message: result.message,
+        droppedExtras: extrasRequested,
+      });
+    } catch (err: any) {
+      console.warn("Request email send error:", err.message);
+      res.status(500).json({ ok: false, error: "send_failed", message: err.message });
     }
   });
 

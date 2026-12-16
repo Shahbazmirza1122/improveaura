@@ -13,17 +13,19 @@ export interface SpiritualSolutionRequest {
   createdAt: string;
 }
 
-const STORAGE_KEY = 'lumina_spiritual_requests';
-
 // ── 1. Fetch Spiritual Solution Requests List (Admin) ──
+// Supabase is the only source of truth here — this used to also cache the
+// last-seen list in localStorage and silently fall back to it whenever the
+// live query came back empty, which meant Admin > Spiritual Requests could
+// show a stale snapshot from some earlier browser session (or nothing at
+// all, if it had never cached anything yet) instead of what's actually in
+// the database right now. Always return exactly what Supabase has.
 export async function getSpiritualRequestsList(): Promise<SpiritualSolutionRequest[]> {
-  let list: SpiritualSolutionRequest[] = [];
-
+  // One-time cleanup of the old cache key this function used to read from —
+  // nothing reads it anymore, so leaving it sitting in a browser's
+  // localStorage would just be dead weight.
   try {
-    const local = localStorage.getItem(STORAGE_KEY);
-    if (local) {
-      list = JSON.parse(local);
-    }
+    localStorage.removeItem('lumina_spiritual_requests');
   } catch {}
 
   try {
@@ -33,36 +35,33 @@ export async function getSpiritualRequestsList(): Promise<SpiritualSolutionReque
       .eq('category', '_spiritual_request_')
       .order('created_at', { ascending: false });
 
-    if (!error && Array.isArray(data)) {
-      const parsedList: SpiritualSolutionRequest[] = data.map((row) => {
-        let details: any = {};
-        try {
-          details = JSON.parse(row.content);
-        } catch {}
-
-        return {
-          id: row.id,
-          fullName: details.fullName || row.author || 'Anonymous',
-          email: details.email || '',
-          motherName: details.motherName || '',
-          dob: details.dob || '',
-          purpose: details.purpose || '',
-          message: details.message || '',
-          status: (details.status || row.status || 'pending') as any,
-          createdAt: row.created_at,
-        };
-      });
-
-      if (parsedList.length > 0) {
-        list = parsedList;
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-      }
+    if (error || !Array.isArray(data)) {
+      console.debug('Error fetching spiritual requests list:', error);
+      return [];
     }
+
+    return data.map((row) => {
+      let details: any = {};
+      try {
+        details = JSON.parse(row.content);
+      } catch {}
+
+      return {
+        id: row.id,
+        fullName: details.fullName || row.author || 'Anonymous',
+        email: details.email || '',
+        motherName: details.motherName || '',
+        dob: details.dob || '',
+        purpose: details.purpose || '',
+        message: details.message || '',
+        status: (details.status || row.status || 'pending') as SpiritualSolutionRequest['status'],
+        createdAt: row.created_at,
+      };
+    });
   } catch (err) {
     console.debug('Error fetching spiritual requests list:', err);
+    return [];
   }
-
-  return list;
 }
 
 // ── 2. Submit New Spiritual Solution Request (Visitor) ──
@@ -78,16 +77,8 @@ export async function submitSpiritualRequest(
     status: 'pending',
   };
 
-  // 1. Save locally
   try {
-    const local = localStorage.getItem(STORAGE_KEY);
-    const curr = local ? JSON.parse(local) : [];
-    localStorage.setItem(STORAGE_KEY, JSON.stringify([newRequest, ...curr]));
-  } catch {}
-
-  // 2. Save to Supabase
-  try {
-    await supabase.from('posts').insert([
+    const { error } = await supabase.from('posts').insert([
       {
         id,
         title: `Spiritual Solution Request: ${data.fullName}`,
@@ -99,11 +90,14 @@ export async function submitSpiritualRequest(
         created_at: createdAt,
       },
     ]);
+    if (error) {
+      console.error('Failed to save spiritual request to Supabase:', error.message);
+    }
   } catch (err) {
-    console.warn('Supabase spiritual request sync notice:', err);
+    console.error('Failed to save spiritual request to Supabase:', err);
   }
 
-  // 3. Send confirmation email to the requester
+  // Send confirmation email to the requester
   if (data.email && data.email.trim()) {
     try {
       await sendFormConfirmationEmail(data.email.trim(), data.fullName, {
@@ -128,18 +122,7 @@ export async function updateSpiritualRequestStatus(
   status: 'pending' | 'in_progress' | 'resolved'
 ): Promise<boolean> {
   try {
-    const local = localStorage.getItem(STORAGE_KEY);
-    if (local) {
-      const curr: SpiritualSolutionRequest[] = JSON.parse(local);
-      const updated = curr.map((r) => (r.id === id ? { ...r, status } : r));
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-    }
-
-    const { data } = await supabase
-      .from('posts')
-      .select('content')
-      .eq('id', id)
-      .maybeSingle();
+    const { data } = await supabase.from('posts').select('content').eq('id', id).maybeSingle();
 
     let details: any = {};
     if (data?.content) {
@@ -149,10 +132,11 @@ export async function updateSpiritualRequestStatus(
     }
     details.status = status;
 
-    await supabase.from('posts').update({
-      status,
-      content: JSON.stringify(details),
-    }).eq('id', id);
+    const { error } = await supabase
+      .from('posts')
+      .update({ status, content: JSON.stringify(details) })
+      .eq('id', id);
+    if (error) throw error;
 
     return true;
   } catch (err) {
@@ -161,19 +145,7 @@ export async function updateSpiritualRequestStatus(
   }
 }
 
-// ── 4. Delete Request (Admin) ──
-export async function deleteSpiritualRequest(id: string): Promise<boolean> {
-  try {
-    const local = localStorage.getItem(STORAGE_KEY);
-    if (local) {
-      const curr: SpiritualSolutionRequest[] = JSON.parse(local);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(curr.filter((r) => r.id !== id)));
-    }
-
-    await supabase.from('posts').delete().eq('id', id);
-    return true;
-  } catch (err) {
-    console.error('Failed to delete spiritual request:', err);
-    return false;
-  }
-}
+// Deleting a request is just removing its `posts` row by id — identical
+// regardless of which form it came from, so Admin > Spiritual Requests >
+// Overview does this with a plain supabase.from('posts').delete() call
+// directly rather than a dedicated wrapper here.

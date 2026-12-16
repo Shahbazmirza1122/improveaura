@@ -109,7 +109,7 @@ const WHATSAPP_MSG = '?text=Assalam%20o%20Alaikum';
 
 const WHATSAPP_LINKS = {
   spiritualMale: `${WHATSAPP_BASE}/447308702445${WHATSAPP_MSG}`,
-  spiritualFemale: `${WHATSAPP_BASE}/923007654321${WHATSAPP_MSG}`,
+  spiritualFemale: `${WHATSAPP_BASE}/447308703883${WHATSAPP_MSG}`,
   sales: `${WHATSAPP_BASE}/923009999999${WHATSAPP_MSG}`,
 };
 

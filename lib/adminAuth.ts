@@ -203,3 +203,37 @@ alter table public.admin_users enable row level security;
 -- policy here; that would let anyone with devtools read password hashes again.
 drop policy if exists "Enable all access for all users" on public.admin_users;
 `;
+
+// Records of emails sent from Admin > Spiritual Requests' "Email this
+// requester" composer (see services/emailLogService.ts). Locked down the
+// same way admin_users is above — zero RLS policies, so the public anon key
+// can't read a single row of it — because every row here carries a real
+// person's email address and a preview of what was said to them. Reached
+// only through server.ts's /api/admin/db/email_logs (reads) and
+// /api/admin/email-logs (writes, which also runs the 90-day retention
+// sweep), both gated behind an admin session the same way orders/reviews/
+// analytics_events already are.
+export const EMAIL_LOGS_TABLE_SQL = `-- EMAIL LOGS TABLE SETUP (records of emails sent from Admin > Spiritual Requests)
+create table if not exists public.email_logs (
+  id uuid default gen_random_uuid() primary key,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null,
+  to_email text not null,
+  cc text,
+  bcc text,
+  subject text not null,
+  body_preview text,
+  sender_name text,
+  attachment_names jsonb default '[]'::jsonb,
+  status text not null default 'sent',
+  error_message text
+);
+create index if not exists email_logs_to_email_idx on public.email_logs (to_email);
+create index if not exists email_logs_created_at_idx on public.email_logs (created_at);
+alter table public.email_logs enable row level security;
+-- Deliberately no policies: RLS with zero policies denies the anon/authenticated
+-- keys entirely. Only the server's SECRET key (server.ts, via /api/admin/*)
+-- can read or write this table — it bypasses RLS. Never add a permissive
+-- policy here; that would expose every requester's email address and
+-- message history to anyone with the public anon key.
+drop policy if exists "Enable all access for all users" on public.email_logs;
+`;

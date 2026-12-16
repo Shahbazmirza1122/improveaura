@@ -1,26 +1,48 @@
 import React, { useState, useEffect } from 'react';
-import { Loader2, Trash2, Download, Search, Sparkles } from 'lucide-react';
+import { Loader2, Trash2, Download, Mail, History, Sparkles, Clock, CheckCircle2, LucideIcon } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { BlogPost } from '../../types';
+import { getRequestBucket, getLeadContact, RequestBucket, RequestBucketTab } from '../../lib/leadStatus';
+import { RequestStatusTabs } from './RequestStatusTabs';
+import { RequestEmailModal } from './RequestEmailModal';
+import { EmailSentPopup } from './EmailSentPopup';
+import { EmailHistoryPopup } from './EmailHistoryPopup';
 
 interface SpiritualRequestCategoryDetailProps {
   category: string;
 }
+
+const BUCKET_BADGE: Record<RequestBucket, { label: string; className: string; icon: LucideIcon }> = {
+  new: { label: 'New', className: 'bg-indigo-100 text-indigo-800', icon: Sparkles },
+  pending: { label: 'Pending', className: 'bg-amber-100 text-amber-800', icon: Clock },
+  approved: { label: 'Approved', className: 'bg-emerald-100 text-emerald-800', icon: CheckCircle2 },
+};
 
 // Full-detail table for one spiritual-service category (Dua, Wazaif,
 // Istikhara, Rohaani Ilaj, Jaadu ki Kaat, Job Success, ...). These are the
 // same `_form_lead_` rows already listed (mixed together) under Admin > Users
 // — this view just scopes the table to a single category, the way the
 // Prayer Requests / Spiritual Requests tabs already scope to their own data.
+//
+// On top of that it adds the New / All / Pending / Approved workflow: a
+// request is "new" for its first few days, an admin can mark it Pending
+// (still not fixed) or Approved (fixed), and the workflow status itself is
+// stored under a reserved `_leadStatus` key inside the row's JSON `content`
+// blob (never shown as a table column) so no schema change is needed.
 export const SpiritualRequestCategoryDetail: React.FC<SpiritualRequestCategoryDetailProps> = ({
   category,
 }) => {
   const [leads, setLeads] = useState<BlogPost[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [activeTab, setActiveTab] = useState<RequestBucketTab>('all');
+  const [emailTarget, setEmailTarget] = useState<{ id: string; name: string; email: string } | null>(null);
+  const [sentPopupName, setSentPopupName] = useState<string | null>(null);
+  const [historyTarget, setHistoryTarget] = useState<{ name: string; email: string } | null>(null);
 
   useEffect(() => {
     fetchLeads();
+    setActiveTab('all');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [category]);
 
@@ -57,7 +79,28 @@ export const SpiritualRequestCategoryDetail: React.FC<SpiritualRequestCategoryDe
     }
   };
 
+  const handleSetStatus = async (id: string, status: 'pending' | 'approved') => {
+    const lead = leads.find((l) => l.id === id);
+    if (!lead) return;
+    let parsed: Record<string, any> = {};
+    if (lead.content) {
+      try {
+        parsed = JSON.parse(lead.content);
+      } catch (e) {}
+    }
+    parsed._leadStatus = status;
+    const newContent = JSON.stringify(parsed);
+
+    setLeads((prev) => prev.map((l) => (l.id === id ? { ...l, content: newContent } : l)));
+    try {
+      await supabase.from('posts').update({ content: newContent }).eq('id', id);
+    } catch (e) {
+      console.warn('Failed to update request status', e);
+    }
+  };
+
   const parsedDataMap = new Map<string, Record<string, string>>();
+  const bucketMap = new Map<string, RequestBucket>();
   const currentHeaders = new Set<string>();
 
   leads.forEach((lead) => {
@@ -68,8 +111,13 @@ export const SpiritualRequestCategoryDetail: React.FC<SpiritualRequestCategoryDe
       } catch (e) {}
     }
     parsedDataMap.set(lead.id, parsed);
+
+    const explicit =
+      parsed._leadStatus === 'approved' ? 'approved' : parsed._leadStatus === 'pending' ? 'pending' : undefined;
+    bucketMap.set(lead.id, getRequestBucket(lead.date || lead.created_at, explicit));
+
     Object.keys(parsed).forEach((k) => {
-      if (k !== 'Title' && k !== 'category' && k !== 'Requesting Service') {
+      if (k !== 'Title' && k !== 'category' && k !== 'Requesting Service' && k !== '_leadStatus') {
         currentHeaders.add(k);
       }
     });
@@ -77,7 +125,14 @@ export const SpiritualRequestCategoryDetail: React.FC<SpiritualRequestCategoryDe
 
   const headersArray = Array.from(currentHeaders);
 
+  const counts: Record<RequestBucketTab, number> = { new: 0, all: leads.length, pending: 0, approved: 0 };
+  leads.forEach((lead) => {
+    const b = bucketMap.get(lead.id);
+    if (b) counts[b]++;
+  });
+
   const filteredLeads = leads.filter((lead) => {
+    if (activeTab !== 'all' && bucketMap.get(lead.id) !== activeTab) return false;
     const q = searchQuery.toLowerCase().trim();
     if (!q) return true;
     const parsed = parsedDataMap.get(lead.id) || {};
@@ -134,16 +189,16 @@ export const SpiritualRequestCategoryDetail: React.FC<SpiritualRequestCategoryDe
         </button>
       </div>
 
-      <div className="relative w-full sm:w-96">
-        <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
-        <input
-          type="text"
-          placeholder="Search this category's requests..."
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          className="w-full pl-10 pr-4 py-2.5 bg-white border border-gray-200 rounded-lg text-sm outline-none focus:border-spirit-500 transition"
-        />
-      </div>
+      <RequestStatusTabs
+        active={activeTab}
+        onChange={setActiveTab}
+        counts={counts}
+        search={{
+          value: searchQuery,
+          onChange: setSearchQuery,
+          placeholder: "Search this category's requests...",
+        }}
+      />
 
       {isLoading ? (
         <div className="flex justify-center p-12">
@@ -154,28 +209,43 @@ export const SpiritualRequestCategoryDetail: React.FC<SpiritualRequestCategoryDe
           {filteredLeads.length === 0 ? (
             <div className="text-center text-gray-500 py-12">
               <Sparkles size={32} className="mx-auto mb-2 text-gray-300" />
-              No "{category}" requests found yet.
+              No "{category}" requests found{activeTab !== 'all' ? ` in ${activeTab}` : ''} yet.
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="overflow-auto max-h-[70vh]">
               <table className="w-full text-left border-collapse">
+                {/* Sticky header: position:sticky is set on each <th> (not
+                    <tr>/<thead>) because that's the only form browsers
+                    support reliably inside a table. It sticks to the top of
+                    this div's own scrollport — which only works because this
+                    div scrolls vertically itself (max-h + overflow-auto);
+                    plain overflow-x-auto silently breaks sticky here since it
+                    forces overflow-y to "auto" against the *page's* scroller
+                    instead of this one. */}
                 <thead>
-                  <tr className="bg-gray-50 border-b border-gray-200 text-xs text-gray-500 uppercase tracking-wider">
-                    <th className="px-6 py-4 font-semibold whitespace-nowrap">Date</th>
+                  <tr className="text-xs text-gray-500 uppercase tracking-wider">
+                    <th className="sticky top-0 z-10 bg-gray-50 border-b border-gray-200 px-3 py-2.5 font-semibold whitespace-nowrap">Date</th>
                     {headersArray.map((header) => (
-                      <th key={header} className="px-6 py-4 font-semibold whitespace-nowrap">
+                      <th
+                        key={header}
+                        className="sticky top-0 z-10 bg-gray-50 border-b border-gray-200 px-3 py-2.5 font-semibold whitespace-nowrap"
+                      >
                         {header}
                       </th>
                     ))}
-                    <th className="px-6 py-4 font-semibold text-right whitespace-nowrap">Actions</th>
+                    <th className="sticky top-0 z-10 bg-gray-50 border-b border-gray-200 px-3 py-2.5 font-semibold whitespace-nowrap">Status</th>
+                    <th className="sticky top-0 z-10 bg-gray-50 border-b border-gray-200 px-3 py-2.5 font-semibold text-right whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
                   {filteredLeads.map((lead) => {
                     const parsed = parsedDataMap.get(lead.id) || {};
+                    const bucket = bucketMap.get(lead.id) || 'new';
+                    const badge = BUCKET_BADGE[bucket];
+                    const BadgeIcon = badge.icon;
                     return (
                       <tr key={lead.id} className="hover:bg-gray-50/50 transition">
-                        <td className="px-6 py-4 text-sm text-gray-500 whitespace-nowrap">
+                        <td className="px-3 py-2.5 text-sm text-gray-500 whitespace-nowrap">
                           {new Date(lead.date || lead.created_at || '').toLocaleDateString()}
                           <span className="block text-xs text-gray-400 mt-1">
                             {new Date(lead.date || lead.created_at || '').toLocaleTimeString()}
@@ -184,20 +254,62 @@ export const SpiritualRequestCategoryDetail: React.FC<SpiritualRequestCategoryDe
                         {headersArray.map((header) => (
                           <td
                             key={header}
-                            className="px-6 py-4 text-sm text-gray-700 max-w-[220px] truncate"
+                            className="px-3 py-2.5 text-sm text-gray-700 max-w-[160px] truncate"
                             title={parsed[header]}
                           >
                             {parsed[header] || '-'}
                           </td>
                         ))}
-                        <td className="px-6 py-4 text-right whitespace-nowrap">
-                          <button
-                            onClick={() => handleDelete(lead.id)}
-                            className="text-gray-400 hover:text-red-600 p-2 rounded-full hover:bg-red-50 transition"
-                            title="Delete Request"
+                        <td className="px-3 py-2.5 whitespace-nowrap">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold ${badge.className}`}
                           >
-                            <Trash2 size={16} />
-                          </button>
+                            <BadgeIcon size={12} />
+                            <span>{badge.label}</span>
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                          <div className="flex items-center justify-end gap-1">
+                            <button
+                              onClick={() => setEmailTarget({ id: lead.id, ...getLeadContact(parsed, lead.author) })}
+                              title="Email this requester"
+                              className="text-gray-400 hover:text-spirit-700 p-2 rounded-full hover:bg-spirit-50 transition cursor-pointer"
+                            >
+                              <Mail size={16} />
+                            </button>
+                            <button
+                              onClick={() => setHistoryTarget(getLeadContact(parsed, lead.author))}
+                              title="View email history"
+                              className="text-gray-400 hover:text-gray-700 p-2 rounded-full hover:bg-gray-100 transition cursor-pointer"
+                            >
+                              <History size={16} />
+                            </button>
+                            {bucket !== 'pending' && (
+                              <button
+                                onClick={() => handleSetStatus(lead.id, 'pending')}
+                                title="Mark as Pending"
+                                className="text-gray-400 hover:text-amber-600 p-2 rounded-full hover:bg-amber-50 transition cursor-pointer"
+                              >
+                                <Clock size={16} />
+                              </button>
+                            )}
+                            {bucket !== 'approved' && (
+                              <button
+                                onClick={() => handleSetStatus(lead.id, 'approved')}
+                                title="Mark as Approved"
+                                className="text-gray-400 hover:text-emerald-600 p-2 rounded-full hover:bg-emerald-50 transition cursor-pointer"
+                              >
+                                <CheckCircle2 size={16} />
+                              </button>
+                            )}
+                            <button
+                              onClick={() => handleDelete(lead.id)}
+                              className="text-gray-400 hover:text-red-600 p-2 rounded-full hover:bg-red-50 transition cursor-pointer"
+                              title="Delete Request"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -208,6 +320,28 @@ export const SpiritualRequestCategoryDetail: React.FC<SpiritualRequestCategoryDe
           )}
         </div>
       )}
+
+      <RequestEmailModal
+        isOpen={!!emailTarget}
+        onClose={() => setEmailTarget(null)}
+        onSent={() => {
+          if (emailTarget) {
+            handleSetStatus(emailTarget.id, 'approved');
+            setSentPopupName(emailTarget.name);
+          }
+        }}
+        recipientName={emailTarget?.name || ''}
+        recipientEmail={emailTarget?.email || ''}
+      />
+
+      <EmailSentPopup recipientName={sentPopupName} onClose={() => setSentPopupName(null)} />
+
+      <EmailHistoryPopup
+        isOpen={!!historyTarget}
+        onClose={() => setHistoryTarget(null)}
+        recipientName={historyTarget?.name || ''}
+        recipientEmail={historyTarget?.email || ''}
+      />
     </div>
   );
 };

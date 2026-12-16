@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef } from "react";
 import { useLocation, useNavigate, Link } from "react-router-dom";
+import { motion } from "motion/react";
 import {
   ArrowRight,
   ShieldCheck,
@@ -25,7 +26,6 @@ import {
   ChevronRight,
   ShoppingBag,
   Tag,
-  Book,
   Brain,
   ShieldAlert,
   Activity,
@@ -56,6 +56,8 @@ import { usePageSections } from "../hooks/usePageSections";
 import { TypewriterText } from "../components/TypewriterText";
 import { CountUpNumber } from "../components/CountUpNumber";
 import { BlogSectionsRenderer } from "../components/BlogSectionsRenderer";
+import { ArticleCard } from "../components/ArticleCard";
+import { applyRealPostsFilter } from "../lib/postCategories";
 import { IslamicQuickActionBar } from "../components/IslamicQuickActionBar";
 import { HomeBannerSection } from "../components/HomeBannerSection";
 import { PhoneInput, isPhoneNumberValid } from "../components/PhoneInput";
@@ -67,7 +69,7 @@ import SpiritualServicesCards from "../components/SpiritualServicesCards";
 import { OurHappyClients } from "../components/OurHappyClients";
 import { ShopByCategorySection } from "../components/ShopByCategorySection";
 import ProductCard from "../components/ProductCard";
-import { getProductUrl, getBlogPostUrl } from "../lib/slug";
+import { getProductUrl } from "../lib/slug";
 import { useAuth } from "../context/AuthContext";
 import { useWishlist } from "../context/WishlistContext";
 import { getStoreSettings } from "../data/storeSettings";
@@ -202,15 +204,10 @@ const Home: React.FC = () => {
     const fetchBlogs = async () => {
       try {
         const [postsRes, sectionsRes] = await Promise.all([
-          supabase
-            .from("posts")
-            .select("*")
-            .eq("status", "published")
-            .neq("category", "_page_section_")
-            .neq("category", "_form_lead_")
-            .neq("category", "_banner_")
-            .neq("category", "_blog_section_")
-            .order("created_at", { ascending: false }),
+          applyRealPostsFilter(supabase.from("posts").select("*").eq("status", "published")).order(
+            "created_at",
+            { ascending: false }
+          ),
           supabase.from('posts').select('*').eq('category', '_blog_section_').order('created_at', { ascending: true })
         ]);
 
@@ -949,7 +946,7 @@ const Home: React.FC = () => {
       <section
         id="top"
         style={{ backgroundColor: '#000000' }}
-        className="relative bg-black overflow-hidden text-white pt-2 sm:pt-3 pb-10 sm:pb-14 md:pb-16 min-h-[330px]"
+        className="relative bg-black overflow-hidden text-white pt-2 sm:pt-3 pb-6 sm:pb-8 md:pb-10 min-h-[330px]"
       >
         {activeSlides.map((slide, index) => {
           const config = slide.config || {
@@ -1203,7 +1200,7 @@ const Home: React.FC = () => {
       {/* Product Carousel Section */}
       <div style={sectionStyle("productCarousel")}>
       {isSectionVisible("productCarousel") && (
-      <section className="pt-20 pb-10 bg-spirit-50 relative border-b border-spirit-100 w-full">
+      <section className="pt-12 pb-10 bg-spirit-50 relative border-b border-spirit-100 w-full">
         <div className="w-full max-w-[1700px] 2xl:max-w-[1850px] mx-auto px-4 sm:px-8 lg:px-12 2xl:px-16">
           {/* Header */}
           <div className="flex flex-col md:flex-row justify-between items-end mb-12 gap-6">
@@ -1278,7 +1275,7 @@ const Home: React.FC = () => {
       {/* Spiritual Solutions (Services) Section */}
       <div style={sectionStyle("servicesSection")}>
       {isSectionVisible("servicesSection") && (
-      <section id="services" className="py-16 lg:py-24 bg-black relative overflow-hidden w-full">
+      <section id="services" className="py-12 lg:py-16 bg-black relative overflow-hidden w-full">
         {/* Subtle decorative glow */}
         <div className="absolute left-0 top-1/2 -translate-y-1/2 w-72 h-96 bg-[#9e164a]/5 rounded-r-full blur-3xl pointer-events-none"></div>
         <div className="absolute right-0 top-1/3 w-80 h-96 bg-indigo-900/10 rounded-l-full blur-3xl pointer-events-none"></div>
@@ -1425,7 +1422,7 @@ const Home: React.FC = () => {
       {/* About Section */}
       <div style={sectionStyle("about")}>
       {isSectionVisible("about") && (
-      <section id="about" className="py-24 lg:py-32 bg-white w-full">
+      <section id="about" className="py-14 lg:py-16 bg-white w-full">
         <div className="w-full max-w-[1700px] 2xl:max-w-[1850px] mx-auto px-4 sm:px-8 lg:px-12 2xl:px-16 grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-20 items-center">
           <div className="relative group/aboutImg ml-4 md:ml-6 mb-12 md:mb-0 mr-4 md:mr-8">
             <div className="absolute -top-4 -left-4 md:-top-6 md:-left-6 w-24 h-24 md:w-32 md:h-32 bg-accent-50 rounded-full -z-10 animate-pulse"></div>
@@ -1482,7 +1479,7 @@ const Home: React.FC = () => {
       {/* Collective Prayer Section — Compact, Cinematic & Professional */}
       <div style={sectionStyle("collectivePrayer")}>
       {isSectionVisible("collectivePrayer") && (
-      <section className="py-12 sm:py-16 md:py-20 relative overflow-hidden bg-slate-950 w-full border-y border-spirit-800/40">
+      <section className="py-10 sm:py-12 md:py-14 relative overflow-hidden bg-slate-950 w-full border-y border-spirit-800/40">
         {/* Background Image & Vignette */}
         <div className="absolute inset-0 z-0">
           <img
@@ -1548,7 +1545,7 @@ const Home: React.FC = () => {
       {/* Divine Guidance & Why Choose Us Section */}
       <div style={sectionStyle("whyChooseUs")}>
       {isSectionVisible("whyChooseUs") && (
-      <section className="py-12 lg:py-16 bg-[#FAF8F5] relative overflow-hidden w-full">
+      <section className="py-10 lg:py-12 bg-[#FAF8F5] relative overflow-hidden w-full">
         <div className="absolute top-0 right-0 w-80 h-80 bg-accent-50/60 rounded-full blur-3xl opacity-60 -translate-y-1/2 translate-x-1/2 pointer-events-none"></div>
         <div className="absolute bottom-0 left-0 w-80 h-80 bg-spirit-100/40 rounded-full blur-3xl opacity-60 translate-y-1/2 -translate-x-1/2 pointer-events-none"></div>
 
@@ -1656,7 +1653,7 @@ const Home: React.FC = () => {
       {/* Get Ism-e-Azam Section — Balanced, Modern & Professional */}
       <div style={sectionStyle("ismEAzam")}>
       {isSectionVisible("ismEAzam") && (
-      <section className="py-12 sm:py-16 lg:py-20 bg-slate-50 relative overflow-hidden w-full border-t border-slate-200/60">
+      <section className="py-10 sm:py-12 lg:py-14 bg-slate-50 relative overflow-hidden w-full border-t border-slate-200/60">
         {/* Soft background ambient light */}
         <div className="absolute top-1/2 left-0 w-96 h-96 bg-accent-500/5 rounded-full blur-3xl pointer-events-none -translate-y-1/2" />
         <div className="absolute bottom-0 right-0 w-80 h-80 bg-spirit-900/5 rounded-full blur-3xl pointer-events-none" />
@@ -1768,13 +1765,13 @@ const Home: React.FC = () => {
       {/* NEW: Blog Carousel Section */}
       <div style={sectionStyle("blogCarousel")}>
       {isSectionVisible("blogCarousel") && (allPosts.length > 0 && blogSections.length > 0 ? (
-        <div className="py-20 bg-white border-t border-slate-50 overflow-hidden px-4 sm:px-8 lg:px-12 2xl:px-16 w-full">
+        <div className="py-12 bg-white border-t border-slate-50 overflow-hidden px-4 sm:px-8 lg:px-12 2xl:px-16 w-full">
           <div className="w-full max-w-[1700px] 2xl:max-w-[1850px] mx-auto">
             <BlogSectionsRenderer sections={blogSections} allPosts={allPosts} />
           </div>
         </div>
       ) : blogPosts.length > 0 ? (
-        <section className="py-20 bg-white border-t border-slate-50 overflow-hidden w-full">
+        <section className="py-12 bg-white border-t border-slate-50 overflow-hidden w-full">
           <div className="w-full max-w-[1700px] 2xl:max-w-[1850px] mx-auto px-4 sm:px-8 lg:px-12 2xl:px-16 mb-12 text-center">
             <span className="text-accent-600 font-bold tracking-[0.3em] uppercase text-xs mb-3 block">
               Sacred Knowledge
@@ -1784,49 +1781,40 @@ const Home: React.FC = () => {
             </h2>
           </div>
 
-          <div className="w-full max-w-[1700px] 2xl:max-w-[1850px] mx-auto group pb-8 px-4 sm:px-8 lg:px-12 2xl:px-16">
-            <div className="flex overflow-x-auto snap-x snap-mandatory md:grid md:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-8 hide-scrollbar" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
-              {blogPosts.slice(0, 6).map((post) => (
-                <div
-                  key={post.id}
-                  className="w-[85vw] sm:w-[350px] md:w-auto shrink-0 snap-center bg-white rounded-3xl border border-spirit-100 shadow-lg overflow-hidden flex flex-col h-[450px]"
-                >
-                  <div className="h-56 relative overflow-hidden">
-                    <img
-                      src={post.imageUrl}
-                      alt={post.title}
-                      className="w-full h-full object-cover transition-transform duration-700 hover:scale-110"
-                    />
-                    <span className="absolute top-4 right-4 bg-white/90 backdrop-blur-sm px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider text-spirit-800 shadow-sm">
-                      {post.category || "Wisdom"}
-                    </span>
+          <div className="w-full pb-8">
+            {/* Continuous right-to-left marquee: the track holds the post
+                list tripled back-to-back so that when it finishes animating
+                one set's width and Framer Motion jumps the keyframe back to
+                x:0, the next copy is already sitting exactly where the first
+                one started — reads as an uninterrupted loop. Same technique
+                as BlogSectionsRenderer.tsx's renderMarquee(), reused here
+                for a consistent motion feel across the site. */}
+            <div
+              className="relative overflow-hidden w-full py-4"
+              style={{
+                maskImage: 'linear-gradient(to right, transparent, black 5%, black 95%, transparent)',
+                WebkitMaskImage: 'linear-gradient(to right, transparent, black 5%, black 95%, transparent)',
+              }}
+            >
+              <motion.div
+                className="flex gap-6 md:gap-8 w-max"
+                animate={{ x: [0, -1400] }}
+                transition={{ repeat: Infinity, ease: 'linear', duration: 35 }}
+              >
+                {[...blogPosts.slice(0, 8), ...blogPosts.slice(0, 8), ...blogPosts.slice(0, 8)].map((post, idx) => (
+                  <div key={`${post.id}-${idx}`} className="w-[340px] shrink-0">
+                    <ArticleCard post={post} />
                   </div>
-                  <div className="p-6 flex flex-col flex-grow">
-                    <h3 className="font-serif font-bold text-xl text-spirit-900 mb-3 line-clamp-2 leading-tight">
-                      {post.title}
-                    </h3>
-                    <p className="text-slate-500 text-sm line-clamp-3 mb-3 flex-grow">
-                      {post.excerpt}
-                    </p>
-                    <Link
-                      to={getBlogPostUrl(post)}
-                      className="w-full bg-spirit-50 text-spirit-900 font-bold py-3 rounded-xl hover:bg-spirit-900 hover:text-white transition-colors flex items-center justify-center gap-2 text-sm mt-auto group/btn"
-                    >
-                      <Book size={16} /> <span>Read Article</span>{" "}
-                      <ArrowRight className="w-4 h-4 group-hover/btn:translate-x-1 transition-transform" />
-                    </Link>
-                  </div>
-                </div>
-              ))}
+                ))}
+              </motion.div>
             </div>
-            {blogPosts.length > 6 && (
-              <div className="mt-12 text-center px-6">
-                <Link to="/blog" className="inline-flex items-center justify-center bg-spirit-900 text-white font-bold py-4 px-10 rounded-full shadow-lg hover:bg-spirit-800 transition-all hover:scale-105 active:scale-95 group">
-                  <span>View All Insights</span>
-                  <ArrowRight className="ml-2 w-5 h-5 group-hover:translate-x-1 transition-transform" />
-                </Link>
-              </div>
-            )}
+
+            <div className="mt-12 flex justify-end px-4 sm:px-8 lg:px-12 2xl:px-16 max-w-[1700px] 2xl:max-w-[1850px] mx-auto">
+              <Link to="/blog" className="inline-flex items-center justify-center bg-spirit-900 text-white font-bold py-4 px-10 rounded-full shadow-lg hover:bg-spirit-800 transition-all hover:scale-105 active:scale-95 group">
+                <span>View All</span>
+                <ArrowRight className="ml-2 w-5 h-5 group-hover:translate-x-1 transition-transform" />
+              </Link>
+            </div>
           </div>
         </section>
       ) : null)}

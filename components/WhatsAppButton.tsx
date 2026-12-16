@@ -6,7 +6,7 @@ const MESSAGE = "?text=Assalam%20o%20Alaikum";
 
 const links = {
   spiritualMale: `${WHATSAPP_BASE}/447308702445${MESSAGE}`,
-  spiritualFemale: `${WHATSAPP_BASE}/923007654321${MESSAGE}`,
+  spiritualFemale: `${WHATSAPP_BASE}/447308703883${MESSAGE}`,
   sales: `${WHATSAPP_BASE}/923009999999${MESSAGE}`,
 };
 

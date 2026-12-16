@@ -165,9 +165,9 @@ export const UsersTab: React.FC = () => {
               No leads found in this category.
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
               <table className="w-full text-left border-collapse">
-                <thead>
+                <thead className="sticky top-0 z-10">
                   <tr className="bg-gray-50 border-b border-gray-200 text-sm text-gray-500 uppercase tracking-wider">
                     <th className="px-6 py-4 font-semibold whitespace-nowrap">Date</th>
                     <th className="px-6 py-4 font-semibold whitespace-nowrap">Form Type</th>
