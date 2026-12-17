@@ -1,13 +1,10 @@
 // Curated list of languages offered in the manual language switcher
-// (components/LanguageSwitcher.tsx). Auto-detection in
-// context/LanguageContext.tsx can resolve to any code in
-// data/countryLanguageMap.ts — this shorter list just keeps the dropdown UI
-// manageable while covering the languages of our largest visitor countries.
+// (components/LanguageSwitcher.tsx).
 export interface TranslateLanguage {
   code: string;
   name: string;
   nativeName: string;
-  /** ISO2 country code whose flag best represents this language in the UI (not necessarily where auto-detection resolved it from). */
+  /** ISO2 country code whose flag best represents this language in the UI. */
   flag: string;
 }
 

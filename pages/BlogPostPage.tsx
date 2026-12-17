@@ -148,7 +148,7 @@ const BlogPostPage: React.FC = () => {
   const currentLang: 'en' | 'ur' = language === 'ur' ? 'ur' : 'en';
 
   const handleLanguageToggle = () => {
-    setLanguage(currentLang === 'en' ? 'ur' : 'en', 'manual');
+    setLanguage(currentLang === 'en' ? 'ur' : 'en');
   };
 
   // Comment Form State

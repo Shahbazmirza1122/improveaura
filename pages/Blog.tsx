@@ -231,7 +231,7 @@ const Blog: React.FC = () => {
   };
 
   const handleLanguageToggle = () => {
-    setLanguage(currentLang === 'en' ? 'ur' : 'en', 'manual');
+    setLanguage(currentLang === 'en' ? 'ur' : 'en');
   };
 
   useEffect(() => {

@@ -10,16 +10,11 @@ interface LanguageSwitcherProps {
 }
 
 const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({ variant = 'desktop', onNavigate }) => {
-  const { language, autoDetectedCountryCode, setLanguage } = useLanguage();
+  const { language, setLanguage } = useLanguage();
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const isMobile = variant === 'mobile';
-  // Prefer the visitor's actual detected country flag (e.g. a Pakistani
-  // visitor sees PK, not just "a generic Urdu-speaking country"); falls back
-  // to each language's representative flag once they manually override it
-  // (setLanguage clears autoDetectedCountryCode on a manual pick) or when
-  // auto-detection ran from browser language with no country attached.
-  const currentFlag = autoDetectedCountryCode || flagForLanguageCode(language);
+  const currentFlag = flagForLanguageCode(language);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -35,7 +30,7 @@ const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({ variant = 'desktop'
   const current = TRANSLATE_LANGUAGES.find((l) => l.code === language);
 
   const handleSelect = (code: string) => {
-    setLanguage(code, 'manual');
+    setLanguage(code);
     setIsOpen(false);
     onNavigate?.();
   };

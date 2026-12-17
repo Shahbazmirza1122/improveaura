@@ -14,7 +14,6 @@ import {
 } from 'lucide-react';
 import DailyDuaa from './DailyDuaa';
 import AnnouncementBar from './AnnouncementBar';
-import AutoTranslateNotice from './AutoTranslateNotice';
 import DonationModal from './DonationModal';
 import LanguageSwitcher from './LanguageSwitcher';
 import { useCart } from '../context/CartContext';
@@ -353,7 +352,6 @@ const Header: React.FC = () => {
         className="fixed w-full z-50 flex flex-col transition-all duration-300"
         style={{ top: barHeight }}
       >
-      <AutoTranslateNotice />
       {/* Primary Navigation Bar */}
       <header
         ref={primaryHeaderRef}

@@ -7,7 +7,6 @@ import crypto from "crypto";
 import nodemailer, { Transporter } from "nodemailer";
 import { GoogleGenAI } from "@google/genai";
 import { createClient } from "@supabase/supabase-js";
-import { languageForCountryCode } from "./data/countryLanguageMap";
 
 dotenv.config();
 
@@ -367,68 +366,16 @@ async function startServer() {
   app.use(cors());
 
   // Dev-only test override: a loopback address (localhost) carries no real
-  // geographic info, so IP-based language detection is fundamentally
-  // impossible to verify there — this lets `?debug_country=PK` (or any
-  // ISO2 code) simulate a visitor's country while developing, without
-  // needing a real deployment. Hard-gated off in production so it can
-  // never be used to spoof a real visitor's detected country.
+  // geographic info — this lets `?debug_country=PK` (or any ISO2 code)
+  // simulate a visitor's country while developing the Traffic Analytics geo
+  // data, without needing a real deployment. Hard-gated off in production so
+  // it can never be used to spoof a real visitor's detected country.
   function debugCountryOverride(req: express.Request): string | null {
     if (process.env.NODE_ENV === "production") return null;
     const raw = req.query.debug_country;
     const code = typeof raw === "string" ? raw.toUpperCase() : null;
     return code && /^[A-Z]{2}$/.test(code) ? code : null;
   }
-
-  // Pre-paint language detection. context/LanguageContext.tsx resolves a
-  // visitor's language client-side (via /api/visitor-geo) after mount, which
-  // means the page briefly flashes in English first. Setting the `googtrans`
-  // cookie here — before index.html is even sent — lets the Google Translate
-  // widget script (index.html) pick it up on its own first init and render
-  // translated from the very first paint.
-  //
-  // Only a manual language choice (jkk_manual cookie, set by
-  // context/LanguageContext.tsx's setLanguage) skips this permanently.
-  // Auto-detection re-resolves from the request IP on *every* full page
-  // load otherwise (lookupGeoForIp caches per IP for 24h, so this stays
-  // cheap) — deliberately not gated on an existing googtrans cookie, so a
-  // visitor whose first visit hit a transient geo-lookup failure (and
-  // defaulted to English) isn't stuck in English forever; it just
-  // re-resolves correctly on their very next visit instead.
-  app.use(async (req, res, next) => {
-    if (req.method !== "GET" || req.path.startsWith("/api/") || !req.accepts("html") || /\.[a-zA-Z0-9]+$/.test(req.path)) {
-      return next();
-    }
-    const cookieHeader = req.headers.cookie || "";
-    if (/(?:^|;\s*)jkk_manual=1/.test(cookieHeader)) return next();
-
-    const debugCountry = debugCountryOverride(req);
-    if (debugCountry) {
-      const lang = languageForCountryCode(debugCountry);
-      res.cookie("googtrans", `/en/${lang}`, { maxAge: 365 * 24 * 60 * 60 * 1000, sameSite: "lax" });
-      res.cookie("jkk_country", debugCountry, { maxAge: 365 * 24 * 60 * 60 * 1000, sameSite: "lax" });
-      return next();
-    }
-
-    try {
-      const ip = clientIpFromRequest(req);
-      if (ip && !isPrivateOrLoopbackIp(ip)) {
-        const geo = await lookupGeoForIp(ip);
-        // Only commit a cookie on an actual successful resolution — leaving
-        // none on failure (rather than defaulting to "/en/en") lets the
-        // client's own fallback chain (its own geo fetch, then browser
-        // language) still get a shot for this request instead of being
-        // preempted by a premature English default.
-        if (geo.countryCode) {
-          const lang = languageForCountryCode(geo.countryCode);
-          res.cookie("googtrans", `/en/${lang}`, { maxAge: 365 * 24 * 60 * 60 * 1000, sameSite: "lax" });
-          res.cookie("jkk_country", geo.countryCode, { maxAge: 365 * 24 * 60 * 60 * 1000, sameSite: "lax" });
-        }
-      }
-    } catch (e) {
-      console.debug("Pre-paint language cookie lookup failed:", e);
-    }
-    next();
-  });
 
   // Health check endpoint
   app.get("/api/health", (req, res) => {
